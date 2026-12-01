@@ -1,10 +1,15 @@
 #include "providers/CliUpdater.h"
 #include "providers/AppUpdater.h"
+#include "core/Version.h"
 #include "platform/FileSystem.h"
-#include "ui/Layout.h"
+#include "ui/AppModel.h"
 #include "platform/Handles.h"
+#ifdef __APPLE__
+#include "platform/Process.h"
+#endif
 #include <algorithm>
 #include <chrono>
+#include <iterator>
 #ifdef _WIN32
 #include <objbase.h>
 #endif
@@ -218,7 +223,8 @@ void cliUpdateCommandTests() {
 #endif
 namespace {
 std::string tag, origin, manifest, payload;
-bool prerelease;
+bool draft, prerelease, includeManifest;
+unsigned long manifestStatus, binaryStatus;
 int downloads;
 RawHttpReply releaseFixture(std::wstring_view url, const std::wstring& headers, size_t cap, CancelToken, int, int64_t) {
     const auto name = std::string(appUpdate::assetName);
@@ -226,9 +232,10 @@ RawHttpReply releaseFixture(std::wstring_view url, const std::wstring& headers, 
         require(headers == L"Accept: application/vnd.github+json", "release API headers");
         auto release = Json::object(), assets = Json::array();
         release.setString("tag_name", tag);
-        release.setFlag("draft", false);
+        release.setFlag("draft", draft);
         release.setFlag("prerelease", prerelease);
         for (const auto& file : {std::string("SHA256SUMS.txt"), name}) {
+            if (!includeManifest && file == "SHA256SUMS.txt") continue;
             auto asset = Json::object();
             asset.setString("name", file);
             asset.setString("browser_download_url", origin + tag + "/" + file);
@@ -240,11 +247,95 @@ RawHttpReply releaseFixture(std::wstring_view url, const std::wstring& headers, 
     ++downloads;
     if (url.ends_with(L"/SHA256SUMS.txt")) {
         require(cap == 65536, "manifest download cap");
-        return {200, manifest};
+        return {manifestStatus, manifest};
     }
     require(url.ends_with(utf8ToWide(name)) && cap == 16 * 1024 * 1024, "asset download cap");
-    return {200, payload};
+    return {binaryStatus, payload};
 }
+
+#ifdef __APPLE__
+std::optional<std::string> macFixtureTool(const Fixture& fixture, const wchar_t* tool, const wchar_t* args) {
+    return runHiddenProcess(tool, ProcessMode::Usage, fixture.root.wstring(), {}, args, {}, steadyMillis() + 30000);
+}
+
+constexpr auto bundleMarker = "Contents/Resources/fixture.txt";
+
+void macUpdateImages(const Fixture& fixture, const fs::path& target) {
+    using appUpdate::Result;
+    constexpr auto app = "image/QuotaGadget.app/";
+    const auto executable = fs::path(app) / "Contents/MacOS/Fixture";
+    fixture.write(fs::path(app) / "Contents/Info.plist", R"(<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Fixture</string>
+<key>CFBundleIdentifier</key><string>test.quotagadget.update-fixture</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+</dict></plist>)");
+    fs::create_directories((fixture.root / executable).parent_path());
+    fs::copy_file("/usr/bin/true", fixture.root / executable);
+    fs::permissions(fixture.root / executable, fs::perms::owner_write, fs::perm_options::add);
+    fixture.write(fs::path(app) / bundleMarker, "new");
+    require(macFixtureTool(fixture, L"/usr/bin/codesign", L"--force --sign - image/QuotaGadget.app").has_value() &&
+            macFixtureTool(fixture, L"/usr/bin/codesign", L"--verify --deep --strict image/QuotaGadget.app").has_value(),
+            "ad-hoc sign and verify the miniature app");
+    require(macFixtureTool(fixture, L"/usr/bin/hdiutil", L"create -srcfolder image -size 8m -fs HFS+ -format UDRW signed.dmg").has_value(),
+            "create signed release image");
+    fixture.write(fs::path(app) / bundleMarker, "tampered");
+    require(!macFixtureTool(fixture, L"/usr/bin/codesign", L"--verify --deep --strict image/QuotaGadget.app"),
+            "tampering breaks the fixture app seal");
+    require(macFixtureTool(fixture, L"/usr/bin/hdiutil", L"create -srcfolder image -size 8m -fs HFS+ -format UDRW tampered.dmg").has_value(),
+            "create checksum-valid image with a broken app seal");
+    const auto update = [&](const char* image) {
+        payload = readFileBytes((fixture.root / image).wstring());
+        require(payload.size() >= 65536 && payload.size() <= 16 * 1024 * 1024, "read real release image bytes");
+        unsigned char hash[32];
+        require(sha256(payload, hash), "hash the fixture image");
+        manifest.clear();
+        constexpr char hex[] = "0123456789abcdef";
+        for (auto byte : hash) {
+            manifest += hex[byte >> 4];
+            manifest += hex[byte & 15];
+        }
+        manifest += "  " + std::string(appUpdate::assetName) + "\n";
+        return appUpdate::run({}, target.wstring(), releaseFixture);
+    };
+    const auto clean = [&] {
+        const auto mounted = macFixtureTool(fixture, L"/usr/bin/hdiutil", L"info");
+        require(mounted && mounted->find("/release.dmg") == mounted->npos, "no updater image is left mounted");
+        for (const auto& item : fs::directory_iterator(fixture.root))
+            require(!item.path().filename().string().starts_with(".QuotaGadget.app.new-"), "no staged bundle leaked");
+    };
+    require(update("tampered.dmg") == Result::Failed && readFileBytes((target / bundleMarker).wstring()) == "old",
+            "reject a checksum-valid image containing a tampered bundle and preserve the original");
+    clean();
+    require(update("signed.dmg") == Result::Installed && readFileBytes((target / bundleMarker).wstring()) == "new" &&
+            macFixtureTool(fixture, L"/usr/bin/codesign", L"--verify --deep --strict QuotaGadget.app").has_value(),
+            "install a verified signed bundle from a real image");
+    clean();
+
+    fs::create_directory(fixture.root / "readonly");
+    struct Detach {
+        const Fixture& fixture;
+        bool attached = true;
+        ~Detach() { if (attached) macFixtureTool(fixture, L"/usr/bin/hdiutil", L"detach -force readonly"); }
+    } detach{fixture};
+    require(macFixtureTool(fixture, L"/usr/bin/hdiutil", L"attach -nobrowse -readonly -mountpoint readonly signed.dmg").has_value(),
+            "mount the signed image read-only");
+    downloads = 0;
+    const auto result = appUpdate::run({}, (fixture.root / "readonly/QuotaGadget.app").wstring(), releaseFixture);
+    require(result == Result::NotWritable && downloads == 0, "read-only volume prevents asset downloads and installation");
+    AppModel model(AppOptions{(fixture.root / "accounts.json").wstring()});
+    auto task = model.prepareCliUpdate(true, nowEpochSeconds());
+    require(task.has_value(), "manual check for read-only app");
+    task->app = result;
+    WorkerResult work = std::move(*task);
+    require(!model.acceptWorkerResult(work, nowEpochSeconds()).relaunch &&
+            cliStatusText(model.config, model.view).ends_with(L" · Move to Applications to update"),
+            "show the move-to-Applications guidance without requesting a relaunch");
+    require(macFixtureTool(fixture, L"/usr/bin/hdiutil", L"detach readonly").has_value(), "detach the read-only fixture");
+    detach.attached = false;
+}
+#endif
 }
 void appUpdateTests() {
     using appUpdate::Result;
@@ -252,54 +343,97 @@ void appUpdateTests() {
 #ifdef _WIN32
     auto target = fixture.root / "fixture.exe";
     fixture.write(target, "old");
+    const auto original = target;
 #else
     auto target = fixture.root / "QuotaGadget.app";
-    fs::create_directory(target);
+    const auto original = target / bundleMarker;
+    fixture.write(original, "old");
 #endif
-    const auto run = [&] { return appUpdate::run({}, target.wstring(), releaseFixture); };
-    tag = "v1.1.1";
+    const auto run = [&] {
+        downloads = 0;
+        return appUpdate::run({}, target.wstring(), releaseFixture);
+    };
+    draft = prerelease = false;
+    includeManifest = true;
+    manifestStatus = binaryStatus = 200;
     origin = "https://github.com/TomGuo15/QuotaGadget/releases/download/";
-    require(run() == Result::Current && !downloads, "no downgrade");
+    for (const auto& version : {std::string("v1.1.1"), "v" + std::string(appVersion)}) {
+        tag = version;
+        require(run() == Result::Current && !downloads, "no downgrade or same-version asset download");
+    }
     tag = "V2.0x.0";
     require(run() == Result::Failed && !downloads, "reject malformed SemVer");
     tag = "V2.0.0";
+    draft = true;
+    require(run() == Result::Current && !downloads, "ignore draft release");
+    draft = false;
     prerelease = true;
-    require(run() == Result::Current && !downloads, "ignore preview release");
+    require(run() == Result::Current && !downloads, "ignore prerelease");
     prerelease = false;
-    origin[4] = 'x';
-    require(run() == Result::Failed && !downloads, "reject untrusted asset URL");
-    origin[4] = 's';
+    includeManifest = false;
+    require(run() == Result::Failed && !downloads, "missing checksum asset prevents downloads");
+    includeManifest = true;
+    origin.erase(4, 1);
+    require(run() == Result::Failed && !downloads, "reject HTTP asset URLs");
+    origin.insert(4, 1, 's');
     require(appUpdate::run({}, (fixture.root / "absent" / "app").wstring(), releaseFixture) == Result::NotWritable &&
             !downloads, "preflight precedes downloads");
     const auto name = std::string(appUpdate::assetName);
     manifest = std::string(64, '0') + "  " + name + ".other\r\n";
     require(run() == Result::Failed && downloads == 1, "manifest requires exact asset name");
-    manifest = std::string(64, '0') + "  " + name + "\r\n";
+    manifest = "A1B7765762039A484E2F013DA15B66CAB4A4247191CEBCADE0B6A6763A7E7A4B *" + name + "\r\n";
     payload = "MZ" + std::string(65534, 'X');
-    require(run() == Result::Failed && downloads == 3, "bad digest rejected after download");
+    manifestStatus = 404;
+    require(run() == Result::Failed && downloads == 1, "missing checksum response prevents binary download");
+    manifestStatus = 200;
+    binaryStatus = 302;
+    require(run() == Result::Failed && downloads == 2, "an unhandled asset redirect cannot install");
+    binaryStatus = 200;
+    const auto originalOnly = [&] {
+        return readFileBytes(original.wstring()) == "old" &&
+               std::distance(fs::directory_iterator(fixture.root), fs::directory_iterator{}) == 1;
+    };
+    manifest.front() = '0';
+    require(run() == Result::Failed && downloads == 2 && originalOnly(),
+            "tampered checksum is rejected, preserves the original and leaves no stage");
+    manifest.front() = 'A';
+    payload.back() = 'Y';
+    require(run() == Result::Failed && downloads == 2 && originalOnly(),
+            "corrupted binary is rejected, preserves the original and leaves no stage");
+    payload.back() = 'X';
     unsigned char digest[32];
     require(sha256(payload, digest) && digest[0] == 0xa1 && digest[31] == 0x4b, "platform SHA-256");
 #ifdef _WIN32
-    require(!fs::exists(target.wstring() + L".new") && !fs::exists(target.wstring() + L".old") &&
-            readFileBytes(target.wstring()) == "old", "failed verification preserves original and cleans staging");
-    manifest = "A1B7765762039A484E2F013DA15B66CAB4A4247191CEBCADE0B6A6763A7E7A4B *" + name + "\r\n";
-    require(run() == Result::Installed && readFileBytes(target.wstring()) == payload &&
-            readFileBytes(target.wstring() + L".old") == "old", "verified fixture installed and original retained");
+    const auto old = target.wstring() + L".old", staged = target.wstring() + L".new";
+    KernelHandle locked(CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+    require(locked && run() == Result::Failed && !fs::exists(old) && !fs::exists(staged) &&
+            readFileBytes(target.wstring()) == "old", "a locked target prevents a swap without leaving staging files");
+    locked.close();
+    require(run() == Result::Installed && readFileBytes(target.wstring()) == payload && !fs::exists(staged) &&
+            readFileBytes(old) == "old", "verified fixture installed and original retained");
+#else
+    macUpdateImages(fixture, target);
 #endif
 }
 void cliSettingsTests() {
     Fixture fixture;
-    const auto file = (fixture.root / L"config.json").wstring();
+    const auto file = (fixture.root / L"accounts.json").wstring();
+    fixture.write(file, R"({"accounts":[],"autoUpdateClis":true,"future":{"nested":[17,"keep"]}})");
     auto config = loadConfigFile(file);
-    require(config.autoUpdateApp && config.autoUpdateClis && !config.lastAppUpdateUtc && !config.lastCliUpdateUtc, "default updater settings");
+    require(config.autoUpdateApp && config.autoUpdateClis && !config.lastAppUpdateUtc && !config.appUpdateRetryUtc,
+            "upgrading legacy settings defaults the app updater to on");
     config.autoUpdateApp = config.autoUpdateClis = false;
+    config.lastAppUpdateUtc = 1'800'000'010;
     config.appUpdateRetryUtc = 1'800'003'600;
     config.lastCliUpdateUtc = 1'800'000'000;
     config.cliUpdateRetryUtc = config.lastCliUpdateUtc + retryInterval;
     config.cliUpdateRetryMask = 4;
     saveConfigFile(file, config);
     config = loadConfigFile(file);
-    require(!config.autoUpdateApp && config.appUpdateRetryUtc == 1'800'003'600 && !config.autoUpdateClis && config.lastCliUpdateUtc == 1'800'000'000, "persist toggle and update time");
+    require(!config.autoUpdateApp && config.lastAppUpdateUtc == 1'800'000'010 && config.appUpdateRetryUtc == 1'800'003'600 &&
+            !config.autoUpdateClis && config.lastCliUpdateUtc == 1'800'000'000 &&
+            Json::parse(readFileBytes(file))["future"]["nested"].dump() == R"([17,"keep"])",
+            "persist update settings and preserve an unknown nested key");
     const CliUpdateSchedule restored(config.lastCliUpdateUtc + 60, config.lastCliUpdateUtc,
                                      config.cliUpdateRetryUtc, config.cliUpdateRetryMask);
     require(restored.due() == config.lastCliUpdateUtc + retryInterval &&
@@ -321,6 +455,10 @@ void cliSettingsTests() {
         require(region != layout.regions.end(), "settings control exists");
         return region->rect;
     };
+    for (auto action : {Action::AutoUpdateApp, Action::AutoUpdateClis, Action::UpdateClis}) {
+        const auto r = control(action);
+        require(layout.hit(r.x + r.w / 2, r.y + r.h / 2).action == action, "Updates control responds at its center");
+    }
     const auto autoRow = control(Action::AutoUpdateClis);
     const auto preference = control(Action::ToggleStartup);
     const auto update = control(Action::UpdateClis);
@@ -341,6 +479,17 @@ void cliSettingsTests() {
                 std::any_of(layout.items.begin(), layout.items.end(),
                             [](const Item& item) { return item.text == L"Updating…"; }),
             "update button is disabled while active");
+    AppOptions options{file};
+    options.isolated = true;
+    AppModel isolated(std::move(options));
+    isolated.view.face = Face::Settings;
+    isolated.config.autoUpdateApp = isolated.config.autoUpdateClis = true;
+    layout = makeLayout(isolated.config, isolated.view);
+    require(!isolated.prepareCliUpdate(true, isolated.nextUpdateDue()) &&
+            !isolated.prepareCliUpdate(false, isolated.nextUpdateDue()) &&
+            layout.hit(update.x + update.w / 2, update.y + update.h / 2).action != Action::UpdateClis &&
+            cliStatusText(isolated.config, isolated.view).ends_with(L" · Updates unavailable in isolated mode"),
+            "isolated mode prevents manual and automatic update work");
     view.face = Face::Gadget;
     for (bool compact : {false, true}) {
         config.compact = compact;

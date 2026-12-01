@@ -34,6 +34,7 @@ struct AppModel {
     WorkerEffects acceptWorkerResult(WorkerResult&, int64_t now);
 
     bool toggleSetting(bool&);
+    bool toggleAutoUpdate();
     bool setTheme(Action, bool rollbackOnFailure);
     bool toggleStartup(bool (*setStartup)(bool), std::wstring_view failureMessage);
 

@@ -333,7 +333,7 @@ void macUpdateImages(const Fixture& fixture, const fs::path& target) {
     task->app = result;
     WorkerResult work = std::move(*task);
     require(!model.acceptWorkerResult(work, nowEpochSeconds()).relaunch &&
-            cliStatusText(model.config, model.view).ends_with(L" · Move to Applications to update"),
+            model.view.cliUpdateStatus == L"Move to Applications to update",
             "show the move-to-Applications guidance without requesting a relaunch");
     require(macFixtureTool(fixture, L"/usr/bin/hdiutil", L"detach readonly").has_value(), "detach the read-only fixture");
     detach.attached = false;
@@ -425,7 +425,12 @@ void cliSettingsTests() {
     auto config = loadConfigFile(file);
     require(config.autoUpdateApp && config.autoUpdateClis && !config.lastAppUpdateUtc && !config.appUpdateRetryUtc,
             "upgrading legacy settings defaults the app updater to on");
-    config.autoUpdateApp = config.autoUpdateClis = false;
+    fixture.write(file, R"({"autoUpdateApp":false,"autoUpdateClis":true,"autoUpdate":true})");
+    config = loadConfigFile(file);
+    require(config.autoUpdateApp && config.autoUpdateClis, "unified setting takes precedence");
+    fixture.write(file, R"({"autoUpdateClis":false,"future":{"nested":[17,"keep"]}})");
+    config = loadConfigFile(file);
+    require(!config.autoUpdateApp && !config.autoUpdateClis, "legacy opt-out disables both updaters");
     config.lastAppUpdateUtc = 1'800'000'010;
     config.appUpdateRetryUtc = 1'800'003'600;
     config.lastCliUpdateUtc = 1'800'000'000;
@@ -434,7 +439,8 @@ void cliSettingsTests() {
     saveConfigFile(file, config);
     config = loadConfigFile(file);
     require(!config.autoUpdateApp && config.lastAppUpdateUtc == 1'800'000'010 && config.appUpdateRetryUtc == 1'800'003'600 &&
-            !config.autoUpdateClis && config.lastCliUpdateUtc == 1'800'000'000 &&
+            !config.autoUpdateClis && !Json::parse(readFileBytes(file))["autoUpdate"].flag(true) &&
+            config.lastCliUpdateUtc == 1'800'000'000 &&
             Json::parse(readFileBytes(file))["future"]["nested"].dump() == R"([17,"keep"])",
             "persist update settings and preserve an unknown nested key");
     const CliUpdateSchedule restored(config.lastCliUpdateUtc + 60, config.lastCliUpdateUtc,
@@ -449,8 +455,15 @@ void cliSettingsTests() {
     View view;
     view.face = Face::Settings;
     auto layout = makeLayout(config, view);
-    require(hasAction(layout, Action::AutoUpdateApp) && hasAction(layout, Action::AutoUpdateClis) &&
-            hasAction(layout, Action::UpdateClis) && cliStatusText(config, view) == L"v1.2.0 · Auto-updates off",
+    const auto label = [&](std::wstring_view text) {
+        return std::any_of(layout.items.begin(), layout.items.end(), [&](const Item& item) {
+            return !item.wrap && item.text == text;
+        });
+    };
+    for (const auto* removed : {L"Accounts", L"Add account", L"Preferences", L"Updates", L"Auto-update app", L"Auto-update CLIs"})
+        require(!label(removed), "redundant Settings labels removed");
+    require(label(L"No accounts") && label(L"Auto-update") && label(L"v1.2.1 · Update") &&
+            hasAction(layout, Action::AutoUpdateClis) && hasAction(layout, Action::UpdateClis),
             "manual check works with auto off");
     const auto control = [&](Action action) {
         const auto region = std::find_if(layout.regions.begin(), layout.regions.end(),
@@ -458,30 +471,23 @@ void cliSettingsTests() {
         require(region != layout.regions.end(), "settings control exists");
         return region->rect;
     };
-    for (auto action : {Action::AutoUpdateApp, Action::AutoUpdateClis, Action::UpdateClis}) {
+    for (auto action : {Action::AutoUpdateClis, Action::UpdateClis}) {
         const auto r = control(action);
         require(layout.hit(r.x + r.w / 2, r.y + r.h / 2).action == action, "Updates control responds at its center");
     }
     const auto autoRow = control(Action::AutoUpdateClis);
     const auto preference = control(Action::ToggleStartup);
     const auto update = control(Action::UpdateClis);
-    const auto toggle = [&](const Rect& row) {
-        const auto item = std::find_if(layout.items.begin(), layout.items.end(), [&](const Item& child) {
-            return child.mark == Mark::Box && child.rect.w == 32 && child.rect.h == 18 &&
-                   child.rect.y == row.y + 8;
-        });
-        require(item != layout.items.end(), "settings toggle exists");
-        return item->rect;
-    };
-    require(toggle(autoRow).x == toggle(preference).x &&
-                toggle(autoRow).x + toggle(autoRow).w == update.x + update.w && update.y >= autoRow.y + autoRow.h,
-            "CLI controls share the other settings toggles' right edge on separate rows");
+    require(autoRow.y == preference.y + preference.h && control(Action::ThemeAuto).y > autoRow.y &&
+            update.x == 16 && update.h == 24 && update.y == control(Action::Quit).y,
+            "one auto-update preference before Theme; version and Quit share the footer");
     view.updatingClis = true;
     layout = makeLayout(config, view);
-    require(!hasAction(layout, Action::UpdateClis) &&
-                std::any_of(layout.items.begin(), layout.items.end(),
-                            [](const Item& item) { return item.text == L"Updating…"; }),
-            "update button is disabled while active");
+    require(!hasAction(layout, Action::UpdateClis) && label(L"v1.2.1 · Checking…"), "cannot re-check while busy");
+    view.updatingClis = false;
+    view.cliUpdateStatus = L"CLIs up to date";
+    layout = makeLayout(config, view);
+    require(hasAction(layout, Action::UpdateClis) && label(L"v1.2.1 · Up to date"), "can re-check after a result");
     AppOptions options{file};
     options.isolated = true;
     AppModel isolated(std::move(options));
@@ -491,7 +497,7 @@ void cliSettingsTests() {
     require(!isolated.prepareCliUpdate(true, isolated.nextUpdateDue()) &&
             !isolated.prepareCliUpdate(false, isolated.nextUpdateDue()) &&
             layout.hit(update.x + update.w / 2, update.y + update.h / 2).action != Action::UpdateClis &&
-            cliStatusText(isolated.config, isolated.view).ends_with(L" · Updates unavailable in isolated mode"),
+            label(L"v1.2.1"),
             "isolated mode prevents manual and automatic update work");
     view.face = Face::Gadget;
     for (bool compact : {false, true}) {

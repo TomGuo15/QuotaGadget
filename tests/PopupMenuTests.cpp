@@ -18,8 +18,8 @@ void popupMenuLayout() {
             const auto widget = buildWidgetContextMenu(compact);
             const auto tray = buildTrayContextMenu(false, compact);
             const auto visible = buildTrayContextMenu(true, compact);
-            require(visible[4].action == Action::Hide && std::wstring_view(visible[4].label) == L"Hide gadget" &&
-                        tray[4].action == Action::Show && std::wstring_view(tray[4].label) == L"Show gadget",
+            require(visible[4].action == Action::Hide && std::wstring_view(visible[4].label) == L"Hide" &&
+                        tray[4].action == Action::Show && std::wstring_view(tray[4].label) == L"Show",
                     "tray visibility reflects the gadget state");
             for (size_t i = 0; i < widget.size(); ++i) {
                 require(widget[i].action == visible[i].action && (i == 4 || widget[i].action == tray[i].action) &&

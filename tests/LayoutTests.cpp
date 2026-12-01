@@ -172,10 +172,12 @@ void layoutTests() {
     view.face = Face::Settings;
     auto layout = makeLayout(cfg, view);
     require(layout.width == 286, "Settings retains its 286 DIP width");
-    require(layout.hit(250, 88).action == Action::Remove && layout.hit(27, 88).action == Action::ReorderAccount,
+    require(layout.cards.size() == 2 && layout.cards[0].y == 50, "account list starts below the header");
+    const float first = layout.cards[0].y + 16, second = layout.cards[1].y + 16;
+    require(layout.hit(250, first).action == Action::Remove && layout.hit(27, first).action == Action::ReorderAccount,
             "remove precedes row hit");
-    require(layout.hit(27, 88).index == 0 && layout.hit(27, 128).index == 1 && layout.cards.size() == 2 &&
-                layout.cards[1].y - layout.cards[0].y == ReorderState::pitch,
+    require(layout.hit(27, first).index == 0 && layout.hit(27, second).index == 1 &&
+                second - first == ReorderState::pitch,
             "Settings exposes consecutive resting slots in config order");
     require(layout.hit(253, 300).action != Action::Remove &&
 #ifdef __APPLE__

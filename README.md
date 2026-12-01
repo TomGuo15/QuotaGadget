@@ -52,7 +52,7 @@ irm https://raw.githubusercontent.com/TomGuo15/QuotaGadget/main/install.ps1 | ie
 curl -fsSL https://raw.githubusercontent.com/TomGuo15/QuotaGadget/main/install.sh | sh
 ```
 
-In **Settings → Updates**, the app and CLI auto-updates can be toggled separately. Both default to every 12 hours. **Update now** checks both, even when disabled. A newer stable app release is verified against its SHA-256 manifest before replacement and restart. On macOS, move the app off the mounted disk image first. Isolated mode never checks for updates.
+Automatic SHA-256-verified updates run every 12h and can be toggled in **Settings**.
 
 Re-run either command anytime to upgrade in place (verified against `SHA256SUMS.txt`), or download [`QuotaGadget.exe`](https://github.com/TomGuo15/QuotaGadget/releases/latest/download/QuotaGadget.exe) and [`QuotaGadget.dmg`](https://github.com/TomGuo15/QuotaGadget/releases/latest/download/QuotaGadget.dmg) directly from [Releases](https://github.com/TomGuo15/QuotaGadget/releases/latest).
 

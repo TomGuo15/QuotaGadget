@@ -4,11 +4,22 @@
 namespace qg {
 
 namespace {
+std::wstring footerText(const View& v) {
+    if (!v.cliUpdateAvailable) return std::wstring(appVersionWide);
+    std::wstring_view status = v.cliUpdateStatus;
+    if (v.updatingClis) status = L"Checking…";
+    else if (status.empty()) status = L"Update";
+    else if (status == L"CLIs up to date") status = L"Up to date";
+    else if (status == L"Run installer to update") status = L"Run installer";
+    else if (status == L"Move to Applications to update") status = L"Move to Applications";
+    else if (status.ends_with(L"check failed")) status = L"Check failed";
+    return joinText({appVersionWide, L" · ", status});
+}
+
 struct SettingsBuilder : Builder {
     const AppConfig& cfg;
     const View& v;
     SettingsBuilder(const AppConfig& config, const View& view) : Builder(view.light), cfg(config), v(view) {}
-    void section(float y, const wchar_t* label) { text({16, y, 244, 22}, label, 13, Ink::Primary, true); }
     void accountRow(int i, bool lifted) {
         const auto& row = cfg.rows[static_cast<size_t>(i)];
         auto r = out.cards[static_cast<size_t>(i)];
@@ -43,12 +54,12 @@ struct SettingsBuilder : Builder {
             region(r, choices[j].action);
         }
     }
-    void preference(float y, const wchar_t* label, bool on, Action action, std::wstring_view tip = {}) {
-        text({16, y, action == Action::AutoUpdateClis ? 208.0f : 170.0f, 34}, label);
+    void preference(float y, const wchar_t* label, bool on, Action action) {
+        text({16, y, 208, 34}, label);
         box({240, y + 8, 32, 18}, on ? Ink::Accent : Ink::Track, 9);
         box({on ? 256.0f : 243.0f, y + 11, 12, 12}, on && !v.light ? Ink::DarkInk : Ink::White, 6);
         box({16, y + 33, 256, 1}, Ink::Divider);
-        region({16, y, 256, 34}, action, tip);
+        region({16, y, 256, 34}, action);
     }
     void button(Rect rect, const wchar_t* label, Action action, bool enabled = true) {
         chip(rect, label, enabled ? Ink::Primary : Ink::Secondary);
@@ -58,8 +69,7 @@ struct SettingsBuilder : Builder {
         text({16, 10, 150, 29}, L"Settings", 20, Ink::Primary, true);
         button({220, 12, 52, 25}, L"Done", Action::Done);
         clipped = true;
-        section(47, L"Accounts");
-        float y = 72;
+        float y = 50;
         const int lifted = v.reorder.lifted(), count = static_cast<int>(cfg.rows.size());
         for (int i = 0; i < count; ++i) {
             out.cards.push_back({14, y, 258, ReorderState::height});
@@ -68,12 +78,10 @@ struct SettingsBuilder : Builder {
         }
         if (lifted >= 0 && lifted < count) accountRow(lifted, true);
         if (cfg.rows.empty()) {
-            text({16, y, 250, 22}, L"No accounts added", 12, Ink::SecondaryText);
-            y += 24;
-        }
-        y += 8;
-        section(y, L"Add account");
-        y += 25;
+            text({16, y, 250, 22}, L"No accounts", 12, Ink::SecondaryText);
+            y += 22;
+        } else y -= ReorderState::pitch - ReorderState::height;
+        y += 6;
         const bool hasAg = cfg.hasAntigravity();
         struct AddButton { float width; const wchar_t* label; Action action; };
         static constexpr AddButton buttons[] = {
@@ -87,58 +95,43 @@ struct SettingsBuilder : Builder {
                    !v.signingIn && !alreadyAdded);
             x += add.width + 6;
         }
-        y += 31;
-        if (v.signingIn || !v.status.empty()) {
+        y += 27;
+        if (v.signingIn) {
+            y += 4;
             const std::wstring_view status = v.status.empty() ? L"Signing in…" : std::wstring_view(v.status);
-            text({16, y, v.signingIn ? 186.0f : 250.0f, 27}, status, 11, Ink::SecondaryText);
-            if (v.signingIn) button({214, y, 58, 25}, L"Cancel", Action::Cancel);
-            y += 29;
+            text({16, y, 186, 27}, status, 11, Ink::SecondaryText);
+            button({214, y, 58, 25}, L"Cancel", Action::Cancel);
+            y += 27;
         }
-        y += 9;
-        section(y, L"Preferences");
-        y += 25;
+        y += 12;
 #ifdef __APPLE__
-        constexpr auto startupLabel = L"Launch at login", hideLabel = L"Close";
+        constexpr auto startupLabel = L"Launch at login";
 #else
-        constexpr auto startupLabel = L"Start with Windows", hideLabel = L"Hide to tray";
+        constexpr auto startupLabel = L"Start with Windows";
         preference(y, L"Always on top", cfg.alwaysOnTop, Action::AlwaysOnTop);
         y += 34;
 #endif
         preference(y, startupLabel, cfg.launchAtStartup, Action::ToggleStartup);
         y += 34;
-        themeRow(y);
-        y += 45;
-        section(y, L"Updates");
-        y += 25;
-        preference(y, L"Auto-update app", cfg.autoUpdateApp, Action::AutoUpdateApp);
+        preference(y, L"Auto-update", cfg.autoUpdateClis, Action::AutoUpdateClis);
         y += 34;
-        preference(y, L"Auto-update CLIs", cfg.autoUpdateClis, Action::AutoUpdateClis,
-                   cfg.autoUpdateClis ? L"Auto-updates on" : L"Auto-updates off");
-        Rect update{189, y + 41, 83, 26};
-        const bool canUpdate = v.cliUpdateAvailable && !v.updatingClis;
-        button(update, v.updatingClis ? L"Updating…" : L"Update now", Action::UpdateClis, canUpdate);
-        const auto status = cliStatusText(cfg, v);
-        text({16, y + 38, 163, 32}, status, 11, Ink::SecondaryText).wrap = true;
-        region({16, y + 38, 163, 32}, Action::CliStatus);
-        y += 76;
-        Rect hide{16, y, 89, 24}, quit{222, y, 50, 24};
-        text(hide, hideLabel, 11, Ink::SecondaryText);
+        themeRow(y);
+        y += 34 + 14;
+#ifdef __APPLE__
+        Rect update{16, y, 202, 24}, quit{226, y, 46, 24};
+#else
+        Rect update{16, y, 162, 24}, hide{184, y, 40, 24}, quit{230, y, 42, 24};
+        text(hide, L"Hide", 11, Ink::SecondaryText, false, Align::Right);
         region(hide, Action::Hide);
+#endif
+        text(update, footerText(v), 11, Ink::SecondaryText);
+        if (v.cliUpdateAvailable && !v.updatingClis) region(update, Action::UpdateClis);
         text(quit, L"Quit", 11, Ink::SecondaryText, false, Align::Right);
         region(quit, Action::Quit);
         vertical(44, y + 38, v);
     }
 };
 } // namespace
-std::wstring cliStatusText(const AppConfig& config, const View& view) {
-    std::wstring_view status = view.cliUpdateStatus;
-    if (status.empty()) {
-        if (!view.cliUpdateAvailable) status = L"Updates unavailable in isolated mode";
-        else if (config.autoUpdateApp) status = config.autoUpdateClis ? L"Auto-updates every 12h" : L"App auto-updates every 12h";
-        else status = config.autoUpdateClis ? L"CLI auto-updates every 12h" : L"Auto-updates off";
-    }
-    return joinText({appVersionWide, L" · ", status});
-}
 
 Layout makeSettingsLayout(const AppConfig& config, const View& view) {
     SettingsBuilder builder(config, view);

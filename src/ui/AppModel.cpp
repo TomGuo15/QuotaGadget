@@ -169,6 +169,12 @@ WorkerEffects AppModel::accept(CliUpdateTaskResult& task, int64_t now) {
     return {{}, false, false, installed};
 }
 
+bool AppModel::toggleAutoUpdate() {
+    config.autoUpdateApp = config.autoUpdateClis = !config.autoUpdateClis;
+    if (saveConfigChecked()) return true;
+    config.autoUpdateApp = config.autoUpdateClis = !config.autoUpdateClis;
+    return false;
+}
 bool AppModel::toggleSetting(bool& setting) {
     setting = !setting;
     if (saveConfigChecked()) return true;

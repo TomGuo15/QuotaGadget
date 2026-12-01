@@ -171,7 +171,7 @@ int renderAllPreviews(const std::wstring& directory) {
             config.theme = light ? "light" : "dark";
             view.face = Face::Settings;
             savePreviewPng(renderer, makeLayout(config, view), joinPath(directory, prefix + L"settings.png"));
-            savePreviewPng(renderer, makePopupMenuLayout(menuSurface, buildWidgetContextMenu(true), light, 192, 0),
+            savePreviewPng(renderer, makePopupMenuLayout(menuSurface, buildWidgetContextMenu(config.compact), light, 192, 0),
                            joinPath(directory, prefix + L"menu.png"));
         }
         savePreviewPng(renderer, makeIconSheetLayout(), joinPath(directory, L"icon-b1-sheet.png"));

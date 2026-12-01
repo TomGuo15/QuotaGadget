@@ -253,6 +253,7 @@ void hideChild(NSPanel* p) {
     const bool inside = NSPointInRect(inCard, card.bounds);
     const bool inBar = barPanel.visible && NSPointInRect(mouse, barPanel.frame);
     const auto hit = inside ? layout.hit(inCard.x, inCard.y) : Hit{};
+    card.toolTip = hit.action == Action::UpdateClis && !state.cliUpdateStatus.empty() ? stringValue(state.cliUpdateStatus) : nil;
     const int hovered = hit.action == Action::Detail ? hit.index : -1;
     if (state.hoveredRow != hovered) {
         state.hoveredRow = hovered;
@@ -357,11 +358,8 @@ void hideChild(NSPanel* p) {
     case Action::ThemeLight:
         model->setTheme(hit.action, true);
         break;
-    case Action::AutoUpdateApp:
-        model->toggleSetting(model->config.autoUpdateApp);
-        break;
     case Action::AutoUpdateClis:
-        model->toggleSetting(model->config.autoUpdateClis);
+        model->toggleAutoUpdate();
         break;
     case Action::UpdateClis: [self updateClis:YES]; break;
     case Action::Hide: [self closeCard]; return;

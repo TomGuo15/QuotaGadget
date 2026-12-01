@@ -75,7 +75,7 @@ void save(const std::filesystem::path& file, const Layout& base, const Layout* o
 
 Layout quickMenuPreview(const View& view) {
     Builder menu(view.light);
-    menu.out.width = 160;
+    menu.out.width = 132;
     menu.out.cornerRadius = 9;
     float y = 5;
     for (const auto& item : macQuickMenu(true)) {

@@ -342,10 +342,10 @@ std::wstring formatTraySummary(const std::vector<AccountRow>& rows, int64_t now)
 
 MenuItems buildTrayContextMenu(bool visible, bool compact) {
     return {{{Action::Refresh, L"Refresh"},
-             {Action::ToggleCompact, L"Compact mode", compact},
+             {Action::ToggleCompact, L"Compact", compact},
              {Action::Settings, L"Settings"},
              {Action::Surface, nullptr},
-             {visible ? Action::Hide : Action::Show, visible ? L"Hide gadget" : L"Show gadget"},
+             {visible ? Action::Hide : Action::Show, visible ? L"Hide" : L"Show"},
              {Action::Quit, L"Quit", false, true}}};
 }
 

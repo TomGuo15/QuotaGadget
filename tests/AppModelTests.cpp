@@ -91,6 +91,8 @@ void accountChanges() {
           "failed insert leaves no in-memory row");
     check(!model.toggleSetting(model.config.compact) && !model.config.compact && !model.view.status.empty(),
           "failed setting save restores the previous value and reports the failure");
+    check(!model.toggleAutoUpdate() && model.config.autoUpdateApp && model.config.autoUpdateClis,
+          "failed auto-update preference save restores both updaters");
     static std::vector<bool> startupRequests;
     startupRequests.clear();
     const auto setStartup = [](bool enable) {
@@ -132,7 +134,8 @@ void signInAndCliUpdates() {
               !model.prepareAddAccount(ProviderKind::Antigravity) && !model.view.signingIn,
           "completed local sign-in fetches once and prevents duplicate Antigravity sign-in");
 
-    model.config.autoUpdateApp = model.config.autoUpdateClis = false;
+    check(model.toggleAutoUpdate() && !model.config.autoUpdateApp && !model.config.autoUpdateClis,
+          "one toggle disables both automatic checks");
     const auto now = model.cliSchedule.fullDue;
     check(!model.prepareCliUpdate(false, now), "disabled automatic check stays idle when due");
     auto update = model.prepareCliUpdate(true, now);
@@ -150,15 +153,15 @@ void signInAndCliUpdates() {
               saved.lastAppUpdateUtc == now && saved.lastCliUpdateUtc == now && saved.cliUpdateRetryMask == 2 &&
               saved.cliUpdateRetryUtc == now + cliUpdate::retryInterval,
           "completion persists successful check time and the busy provider retry");
-    model.config.autoUpdateClis = true;
+    check(model.toggleAutoUpdate() && model.config.autoUpdateApp && model.config.autoUpdateClis,
+          "one toggle re-enables both automatic checks");
     check(!model.prepareCliUpdate(false, saved.cliUpdateRetryUtc - 1), "busy retry waits until its deadline");
     const auto due = model.prepareCliUpdate(false, saved.cliUpdateRetryUtc);
     check(due && !due->fullPass && due->targets == cliUpdate::Targets{false, true, false},
           "only the busy provider is checked on retry");
     work = *due;
     model.acceptWorkerResult(work, saved.cliUpdateRetryUtc);
-    model.config.autoUpdateApp = true;
-    model.config.autoUpdateClis = false;
+    model.appDue = saved.cliUpdateRetryUtc + 1; // App deadline before the next CLI retry.
     auto app = model.prepareCliUpdate(false, model.appDue);
     check(app && app->checkApp && app->targets == cliUpdate::Targets{}, "app-only automatic check");
     const auto failedAt = model.appDue;

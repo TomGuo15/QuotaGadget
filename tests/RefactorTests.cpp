@@ -225,8 +225,8 @@ void widgetMenuAndTooltips() {
     const auto compact = buildWidgetContextMenu(true);
     const std::array expectedActions{Action::Refresh, Action::ToggleCompact, Action::Settings,
                                      Action::Surface, Action::Hide,          Action::Quit};
-    const std::array<std::wstring_view, 6> expectedLabels{L"Refresh", L"Compact mode", L"Settings",
-                                                          L"",        L"Hide gadget",  L"Quit"};
+    const std::array<std::wstring_view, 6> expectedLabels{L"Refresh", L"Compact", L"Settings",
+                                                          L"",        L"Hide",  L"Quit"};
     for (size_t i = 0; i < normal.size(); ++i) {
         require(normal[i].action == expectedActions[i] && compact[i].action == expectedActions[i] &&
                     (normal[i].label ? std::wstring_view(normal[i].label) : L"") == expectedLabels[i] &&

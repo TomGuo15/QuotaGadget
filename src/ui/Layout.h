@@ -25,10 +25,8 @@ enum class Action {
     ThemeAuto,
     ThemeDark,
     ThemeLight,
-    AutoUpdateApp,
     AutoUpdateClis,
     UpdateClis,
-    CliStatus,
     Hide,
     Show,
     Quit
@@ -125,7 +123,6 @@ MenuItems buildTrayContextMenu(bool visible, bool compact);
 std::wstring formatAccountTooltip(const AccountRow&, int64_t now);
 std::wstring formatTraySummary(const std::vector<AccountRow>&, int64_t now);
 std::wstring quotaWindowLabel(std::string_view name);
-std::wstring cliStatusText(const AppConfig&, const View&);
 Layout makeSettingsLayout(const AppConfig&, const View&);
 
 } // namespace qg

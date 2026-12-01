@@ -67,11 +67,16 @@ void macPresentationTests() {
     testMacRenderer();
     const AppConfig config;
     const auto settings = makeSettingsLayout(config, {});
-    for (const auto* label : {L"Close", L"Launch at login"})
+    if (std::any_of(settings.items.begin(), settings.items.end(), [](const Item& i) { return i.text == L"Close"; }))
+        throw std::runtime_error("redundant Close in macOS Settings");
+    for (const auto* label : {L"Done", L"Launch at login", L"Auto-update", L"v1.2.1 · Update", L"Quit"})
         if (std::none_of(settings.items.begin(), settings.items.end(), [&](const Item& i){ return i.text == label; }))
             throw std::runtime_error("macOS Settings labels");
     for (bool compact : {false, true}) {
         const auto menu = macQuickMenu(compact);
+        const std::wstring_view labels[]{L"Refresh", L"Compact", L"Settings", L"Quit"};
+        for (size_t i = 0; i < menu.size(); ++i)
+            if (menu[i].label != labels[i]) throw std::runtime_error("quick menu label");
         if (menu[1].action != Action::ToggleCompact || menu[1].checked != compact || menu.back().action != Action::Quit)
             throw std::runtime_error("quick menu state");
         const auto tip = makeMacTooltipLayout(L"Codex · Pro\nfixture@example.test\n5h · 90%", false, 800, 600);

@@ -78,7 +78,7 @@ void hideChild(NSPanel* p) {
 }
 - (void)mouseMoved:(NSEvent*)event {
     const int row = [self hitForEvent:event].index;
-    drawing->items.front().rect = row < 0 ? Rect{} : drawing->regions[row].rect;
+    drawing->items.front().rect = row < 0 ? qg::Rect{} : drawing->regions[row].rect;
     self.needsDisplay = YES;
 }
 - (void)mouseEntered:(NSEvent*)event { [self mouseMoved:event]; }

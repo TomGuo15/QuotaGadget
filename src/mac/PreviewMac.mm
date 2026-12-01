@@ -148,14 +148,9 @@ int renderMacPreviews(const char* directory) {
                     if (!compact) save(dir / (prefix + "radial-hover.png"), hovered, nullptr, {}, &bar);
                     const auto tip = makeMacTooltipLayout(formatAccountTooltip(config.rows[1], view.now), light, 1000, 800);
                     const auto owner = CGRectMake(compact ? 100 : 700, 500, hovered.width, hovered.height);
-                    auto anchorRect = owner;
-                    if (compact) {
-                        anchorRect.origin.y -= bar.height;
-                        anchorRect.size.height += bar.height;
-                    }
-                    const auto anchor = macTooltipOrigin(anchorRect, CGRectMake(0, 0, 1000, 800), CGSizeMake(tip.width, tip.height), compact);
+                    const auto anchor = macTooltipOrigin(owner, CGRectMake(0, 0, 1000, 800), CGSizeMake(tip.width, tip.height), compact);
                     const CGPoint offset{anchor.x - CGRectGetMinX(owner), CGRectGetMaxY(owner) - anchor.y - tip.height};
-                    save(dir / (prefix + (compact ? "tooltip-compact.png" : "tooltip-normal.png")), hovered, &tip, offset, &bar);
+                    save(dir / (prefix + (compact ? "tooltip-compact.png" : "tooltip-normal.png")), hovered, &tip, offset, compact ? nullptr : &bar);
                 }
                 view.hoveredRow = -1;
                 view.face = Face::Settings;

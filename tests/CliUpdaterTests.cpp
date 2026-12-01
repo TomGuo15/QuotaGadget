@@ -1,4 +1,5 @@
 #include "providers/CliUpdater.h"
+#include "providers/AppUpdater.h"
 #include "platform/FileSystem.h"
 #include "ui/Layout.h"
 #include "platform/Handles.h"
@@ -215,18 +216,90 @@ void cliUpdateCommandTests() {
 }
 
 #endif
+namespace {
+std::string tag, origin, manifest, payload;
+bool prerelease;
+int downloads;
+RawHttpReply releaseFixture(std::wstring_view url, const std::wstring& headers, size_t cap, CancelToken, int, int64_t) {
+    const auto name = std::string(appUpdate::assetName);
+    if (url.ends_with(L"/latest")) {
+        require(headers == L"Accept: application/vnd.github+json", "release API headers");
+        auto release = Json::object(), assets = Json::array();
+        release.setString("tag_name", tag);
+        release.setFlag("draft", false);
+        release.setFlag("prerelease", prerelease);
+        for (const auto& file : {std::string("SHA256SUMS.txt"), name}) {
+            auto asset = Json::object();
+            asset.setString("name", file);
+            asset.setString("browser_download_url", origin + tag + "/" + file);
+            assets.push(std::move(asset));
+        }
+        release.set("assets", std::move(assets));
+        return {200, release.dump()};
+    }
+    ++downloads;
+    if (url.ends_with(L"/SHA256SUMS.txt")) {
+        require(cap == 65536, "manifest download cap");
+        return {200, manifest};
+    }
+    require(url.ends_with(utf8ToWide(name)) && cap == 16 * 1024 * 1024, "asset download cap");
+    return {200, payload};
+}
+}
+void appUpdateTests() {
+    using appUpdate::Result;
+    Fixture fixture;
+#ifdef _WIN32
+    auto target = fixture.root / "fixture.exe";
+    fixture.write(target, "old");
+#else
+    auto target = fixture.root / "QuotaGadget.app";
+    fs::create_directory(target);
+#endif
+    const auto run = [&] { return appUpdate::run({}, target.wstring(), releaseFixture); };
+    tag = "v1.1.1";
+    origin = "https://github.com/TomGuo15/QuotaGadget/releases/download/";
+    require(run() == Result::Current && !downloads, "no downgrade");
+    tag = "V2.0x.0";
+    require(run() == Result::Failed && !downloads, "reject malformed SemVer");
+    tag = "V2.0.0";
+    prerelease = true;
+    require(run() == Result::Current && !downloads, "ignore preview release");
+    prerelease = false;
+    origin[4] = 'x';
+    require(run() == Result::Failed && !downloads, "reject untrusted asset URL");
+    origin[4] = 's';
+    require(appUpdate::run({}, (fixture.root / "absent" / "app").wstring(), releaseFixture) == Result::NotWritable &&
+            !downloads, "preflight precedes downloads");
+    const auto name = std::string(appUpdate::assetName);
+    manifest = std::string(64, '0') + "  " + name + ".other\r\n";
+    require(run() == Result::Failed && downloads == 1, "manifest requires exact asset name");
+    manifest = std::string(64, '0') + "  " + name + "\r\n";
+    payload = "MZ" + std::string(65534, 'X');
+    require(run() == Result::Failed && downloads == 3, "bad digest rejected after download");
+    unsigned char digest[32];
+    require(sha256(payload, digest) && digest[0] == 0xa1 && digest[31] == 0x4b, "platform SHA-256");
+#ifdef _WIN32
+    require(!fs::exists(target.wstring() + L".new") && !fs::exists(target.wstring() + L".old") &&
+            readFileBytes(target.wstring()) == "old", "failed verification preserves original and cleans staging");
+    manifest = "A1B7765762039A484E2F013DA15B66CAB4A4247191CEBCADE0B6A6763A7E7A4B *" + name + "\r\n";
+    require(run() == Result::Installed && readFileBytes(target.wstring()) == payload &&
+            readFileBytes(target.wstring() + L".old") == "old", "verified fixture installed and original retained");
+#endif
+}
 void cliSettingsTests() {
     Fixture fixture;
     const auto file = (fixture.root / L"config.json").wstring();
     auto config = loadConfigFile(file);
-    require(config.autoUpdateClis && !config.lastCliUpdateUtc, "default updater settings");
-    config.autoUpdateClis = false;
+    require(config.autoUpdateApp && config.autoUpdateClis && !config.lastAppUpdateUtc && !config.lastCliUpdateUtc, "default updater settings");
+    config.autoUpdateApp = config.autoUpdateClis = false;
+    config.appUpdateRetryUtc = 1'800'003'600;
     config.lastCliUpdateUtc = 1'800'000'000;
     config.cliUpdateRetryUtc = config.lastCliUpdateUtc + retryInterval;
     config.cliUpdateRetryMask = 4;
     saveConfigFile(file, config);
     config = loadConfigFile(file);
-    require(!config.autoUpdateClis && config.lastCliUpdateUtc == 1'800'000'000, "persist toggle and update time");
+    require(!config.autoUpdateApp && config.appUpdateRetryUtc == 1'800'003'600 && !config.autoUpdateClis && config.lastCliUpdateUtc == 1'800'000'000, "persist toggle and update time");
     const CliUpdateSchedule restored(config.lastCliUpdateUtc + 60, config.lastCliUpdateUtc,
                                      config.cliUpdateRetryUtc, config.cliUpdateRetryMask);
     require(restored.due() == config.lastCliUpdateUtc + retryInterval &&
@@ -239,7 +312,8 @@ void cliSettingsTests() {
     View view;
     view.face = Face::Settings;
     auto layout = makeLayout(config, view);
-    require(hasAction(layout, Action::AutoUpdateClis) && hasAction(layout, Action::UpdateClis),
+    require(hasAction(layout, Action::AutoUpdateApp) && hasAction(layout, Action::AutoUpdateClis) &&
+            hasAction(layout, Action::UpdateClis) && cliStatusText(config, view) == L"v1.2.0 · Auto-updates off",
             "manual check works with auto off");
     const auto control = [&](Action action) {
         const auto region = std::find_if(layout.regions.begin(), layout.regions.end(),

@@ -1,5 +1,6 @@
 #pragma once
 #include "core/Scheduler.h"
+#include "providers/AppUpdater.h"
 #include <variant>
 
 namespace qg {
@@ -28,6 +29,8 @@ struct DiscoverResult {
 
 struct CliUpdateTaskResult {
     cliUpdate::Targets targets;
+    bool checkApp = false;
+    appUpdate::Result app = appUpdate::Result::Failed;
     bool fullPass = false;
     bool success = false;
     cliUpdate::CliUpdateSummary summary;

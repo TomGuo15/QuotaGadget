@@ -35,7 +35,7 @@ void GadgetWindow::hover(LPARAM point, const Hit& target) {
             placement = model.config.compact ? TooltipPlacement::HorizontalBar : TooltipPlacement::SideWing;
         tooltip.show(hwnd, anchor, dpi, model.view.light, formatAccountTooltip(row, model.view.now), placement);
     } else {
-        const auto text = target.action == Action::CliStatus ? cliStatusText(model.config, model.view) : target.tip;
+        const auto text = target.action == Action::CliStatus ? cliStatusText(model.config, model.view) : std::wstring(target.tip);
         tooltip.show(hwnd, anchor, dpi, model.view.light, text);
     }
 }

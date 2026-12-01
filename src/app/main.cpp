@@ -26,8 +26,20 @@ int runApplication(HINSTANCE instance) {
         if (!options.isolated && (!mutex || GetLastError() == ERROR_ALREADY_EXISTS))
             result = mutex ? 0 : 1;
         else {
+            const auto path = installedAppPath();
+            if (interactive && !path.empty()) DeleteFileW((path + L".old").c_str());
             GadgetWindow app(std::move(options));
             result = app.show(instance);
+            if (app.relaunchOnExit) {
+                mutex = {};
+                STARTUPINFOW startup{};
+                startup.cb = sizeof(startup);
+                PROCESS_INFORMATION child{};
+                if (CreateProcessW(path.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &child)) {
+                    CloseHandle(child.hThread);
+                    CloseHandle(child.hProcess);
+                } else result = 1;
+            }
         }
     } catch (...) {
         if (interactive)

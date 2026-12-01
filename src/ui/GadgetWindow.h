@@ -12,6 +12,7 @@ class GadgetWindow {
 public:
     explicit GadgetWindow(AppOptions);
     int show(HINSTANCE);
+    bool relaunchOnExit = false;
 
 private:
     friend class SettingsController;

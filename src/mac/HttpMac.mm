@@ -4,7 +4,6 @@
 #import <Security/Security.h>
 
 namespace {
-constexpr size_t maxBody = 4 * 1024 * 1024;
 NSString* string(std::wstring_view value) {
     const auto bytes = qg::wideToUtf8(value);
     return [[NSString alloc] initWithBytes:bytes.data() length:bytes.size() encoding:NSUTF8StringEncoding];
@@ -13,6 +12,8 @@ NSString* string(std::wstring_view value) {
 
 @interface QGRequest : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic) BOOL loopback;
+@property(nonatomic) BOOL redirects;
+@property(nonatomic) size_t cap;
 @property(nonatomic) BOOL failed;
 @property(nonatomic) NSInteger status;
 @property(nonatomic, strong) NSMutableData* bytes;
@@ -23,7 +24,8 @@ NSString* string(std::wstring_view value) {
 - (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task
         willPerformHTTPRedirection:(NSHTTPURLResponse*)response newRequest:(NSURLRequest*)request
                  completionHandler:(void (^)(NSURLRequest*))complete {
-    complete(nil);
+    complete(self.redirects && request.URL.scheme &&
+             [request.URL.scheme caseInsensitiveCompare:@"https"] == NSOrderedSame ? request : nil);
 }
 - (void)URLSession:(NSURLSession*)session didReceiveChallenge:(NSURLAuthenticationChallenge*)challenge
  completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential*))complete {
@@ -47,13 +49,13 @@ NSString* string(std::wstring_view value) {
 - (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task didReceiveResponse:(NSURLResponse*)response
  completionHandler:(void (^)(NSURLSessionResponseDisposition))complete {
     self.status = [(NSHTTPURLResponse*)response statusCode];
-    if (response.expectedContentLength > static_cast<int64_t>(maxBody)) {
+    if (response.expectedContentLength > static_cast<int64_t>(self.cap)) {
         self.failed = YES;
         complete(NSURLSessionResponseCancel);
     } else complete(NSURLSessionResponseAllow);
 }
 - (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task didReceiveData:(NSData*)data {
-    if (data.length > maxBody - self.bytes.length) {
+    if (data.length > self.cap - self.bytes.length) {
         self.failed = YES;
         [task cancel];
     } else if (!self.failed) [self.bytes appendData:data];
@@ -66,10 +68,8 @@ NSString* string(std::wstring_view value) {
 
 namespace qg {
 namespace {
-HttpReply request(const wchar_t* host, unsigned short port, bool tls, bool local, const std::wstring& path,
-                  const std::wstring& headers, const std::string& body, CancelToken stop) {
-    @autoreleasepool {
-        if (stop.stop_requested() || !port || !path.starts_with(L'/')) return {};
+NSURL* endpoint(const wchar_t* host, unsigned short port, bool tls, const std::wstring& path) {
+        if (!port || !path.starts_with(L'/')) return nil;
         NSURLComponents* url = [[NSURLComponents alloc] init];
         url.scheme = tls ? @"https" : @"http";
         url.host = string(host);
@@ -77,8 +77,13 @@ HttpReply request(const wchar_t* host, unsigned short port, bool tls, bool local
         const auto query = path.find(L'?');
         url.percentEncodedPath = string(std::wstring_view(path).substr(0, query));
         if (query != path.npos) url.percentEncodedQuery = string(std::wstring_view(path).substr(query + 1));
-        if (!url.URL) return {};
-        NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url.URL];
+        return url.URL;
+}
+RawHttpReply request(NSURL* url, bool local, const std::wstring& headers, const std::string& body,
+                     CancelToken stop, bool redirects, size_t cap, int timeout, int64_t budget) {
+    @autoreleasepool {
+        if (!url || stop.stop_requested()) return {};
+        NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
         if (!body.empty()) {
             req.HTTPMethod = @"POST";
             req.HTTPBody = [NSData dataWithBytes:body.data() length:body.size()];
@@ -97,17 +102,19 @@ HttpReply request(const wchar_t* host, unsigned short port, bool tls, bool local
         config.HTTPCookieStorage = nil;
         config.URLCredentialStorage = nil;
         config.URLCache = nil;
-        config.timeoutIntervalForRequest = local ? 1.5 : 8;
-        config.timeoutIntervalForResource = local ? 4 : 20;
+        config.timeoutIntervalForRequest = timeout / 1000.;
+        config.timeoutIntervalForResource = budget / 1000.;
         if (local) config.connectionProxyDictionary = @{};
         QGRequest* state = [[QGRequest alloc] init];
         state.loopback = local;
+        state.cap = cap;
+        state.redirects = redirects;
         state.done = dispatch_semaphore_create(0);
         state.bytes = [NSMutableData data];
         NSURLSession* session = [NSURLSession sessionWithConfiguration:config delegate:state delegateQueue:nil];
         NSURLSessionDataTask* task = [session dataTaskWithRequest:req];
         [task resume];
-        const auto until = steadyMillis() + (local ? 4000 : 20000);
+        const auto until = steadyMillis() + budget;
         while (dispatch_semaphore_wait(state.done, dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_MSEC))) {
             if (stop.stop_requested() || steadyMillis() >= until) {
                 [session invalidateAndCancel];
@@ -116,25 +123,26 @@ HttpReply request(const wchar_t* host, unsigned short port, bool tls, bool local
         }
         [session finishTasksAndInvalidate];
         if (state.failed || stop.stop_requested()) return {};
-        HttpReply reply;
+        RawHttpReply reply;
         reply.status = static_cast<unsigned long>(state.status);
-        if (reply.status >= 200 && reply.status < 300) {
-            if (!state.bytes.length) return {};
-            try {
-                reply.data = Json::parse({static_cast<const char*>(state.bytes.bytes), state.bytes.length});
-            } catch (const std::exception&) { return {}; }
-        }
+        if (state.bytes.length && reply.status >= 200 && reply.status < 300)
+            reply.body.assign(static_cast<const char*>(state.bytes.bytes), state.bytes.length);
         return reply;
     }
 }
 } // namespace
 
+RawHttpReply httpsGetRaw(std::wstring_view url, const std::wstring& headers, size_t cap, CancelToken stop,
+                         int timeout, int64_t budget) {
+    if (!url.starts_with(L"https://")) return {};
+    return request([NSURL URLWithString:string(url)], false, headers, {}, stop, true, cap, timeout, budget);
+}
 HttpReply httpsRequest(const wchar_t* host, const std::wstring& path, const std::wstring& headers,
                        const std::string& body, CancelToken stop) {
-    return request(host, 443, true, false, path, headers, body, stop);
+    return request(endpoint(host, 443, true, path), false, headers, body, stop, false, 4 * 1024 * 1024, 8000, 20000).json();
 }
 HttpReply loopbackRequest(unsigned short port, bool tls, const std::wstring& path, const std::wstring& headers,
                           const std::string& body, CancelToken stop) {
-    return request(L"127.0.0.1", port, tls, true, path, headers, body, stop);
+    return request(endpoint(L"127.0.0.1", port, tls, path), true, headers, body, stop, false, 4 * 1024 * 1024, 1500, 4000).json();
 }
 } // namespace qg

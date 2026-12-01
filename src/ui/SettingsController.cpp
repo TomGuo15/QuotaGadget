@@ -83,8 +83,9 @@ bool SettingsController::apply(const Hit& button) {
         model.setTheme(button.action, false);
         window.theme();
         break;
+    case Action::AutoUpdateApp:
     case Action::AutoUpdateClis:
-        model.toggleSetting(config.autoUpdateClis);
+        model.toggleSetting(button.action == Action::AutoUpdateApp ? config.autoUpdateApp : config.autoUpdateClis);
         window.scheduleClis();
         break;
     case Action::UpdateClis:

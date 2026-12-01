@@ -1,4 +1,5 @@
 #include "LayoutBuilder.h"
+#include "core/Version.h"
 
 namespace qg {
 
@@ -107,8 +108,10 @@ struct SettingsBuilder : Builder {
         y += 34;
         themeRow(y);
         y += 45;
-        section(y, L"CLIs");
+        section(y, L"Updates");
         y += 25;
+        preference(y, L"Auto-update app", cfg.autoUpdateApp, Action::AutoUpdateApp);
+        y += 34;
         preference(y, L"Auto-update CLIs", cfg.autoUpdateClis, Action::AutoUpdateClis,
                    cfg.autoUpdateClis ? L"Auto-updates on" : L"Auto-updates off");
         Rect update{189, y + 41, 83, 26};
@@ -127,10 +130,14 @@ struct SettingsBuilder : Builder {
     }
 };
 } // namespace
-std::wstring_view cliStatusText(const AppConfig& config, const View& view) {
-    if (!view.cliUpdateStatus.empty()) return view.cliUpdateStatus;
-    if (!view.cliUpdateAvailable) return L"Updates unavailable in isolated mode";
-    return config.autoUpdateClis ? L"Auto-updates every 12h" : L"Auto-updates off";
+std::wstring cliStatusText(const AppConfig& config, const View& view) {
+    std::wstring_view status = view.cliUpdateStatus;
+    if (status.empty()) {
+        if (!view.cliUpdateAvailable) status = L"Updates unavailable in isolated mode";
+        else if (config.autoUpdateApp) status = config.autoUpdateClis ? L"Auto-updates every 12h" : L"App auto-updates every 12h";
+        else status = config.autoUpdateClis ? L"CLI auto-updates every 12h" : L"Auto-updates off";
+    }
+    return joinText({appVersionWide, L" · ", status});
 }
 
 Layout makeSettingsLayout(const AppConfig& config, const View& view) {

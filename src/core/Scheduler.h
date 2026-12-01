@@ -34,6 +34,7 @@ struct CliUpdateSchedule {
 };
 
 std::optional<std::string> parseCliVersion(ProviderKind, std::string_view);
+bool validSemVer(std::string_view);
 int compareSemVer(std::string_view, std::string_view); // Inputs are validated SemVer.
 CliUpdateSummary summarizeCliUpdates(const Results&);
 } // namespace cliUpdate

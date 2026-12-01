@@ -357,6 +357,9 @@ void hideChild(NSPanel* p) {
     case Action::ThemeLight:
         model->setTheme(hit.action, true);
         break;
+    case Action::AutoUpdateApp:
+        model->toggleSetting(model->config.autoUpdateApp);
+        break;
     case Action::AutoUpdateClis:
         model->toggleSetting(model->config.autoUpdateClis);
         break;

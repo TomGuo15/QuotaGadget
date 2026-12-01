@@ -15,8 +15,8 @@ void GadgetWindow::refresh(bool manual) {
 }
 void GadgetWindow::scheduleClis() {
     KillTimer(hwnd, cliTimer);
-    if (!model.options.isolated && model.config.autoUpdateClis && !model.view.updatingClis) {
-        const auto seconds = std::clamp<int64_t>(model.cliSchedule.due() - nowEpochSeconds(), 1, cliUpdate::interval);
+    if (!model.options.isolated && (model.config.autoUpdateClis || model.config.autoUpdateApp) && !model.view.updatingClis) {
+        const auto seconds = std::clamp<int64_t>(model.nextUpdateDue() - nowEpochSeconds(), 1, cliUpdate::interval);
         SetTimer(hwnd, cliTimer, static_cast<UINT>(seconds * 1000), nullptr);
     }
 }
@@ -24,11 +24,11 @@ void GadgetWindow::updateClis(bool manual) {
     if (closing) return;
     const auto now = nowEpochSeconds();
     if (auto task = model.prepareCliUpdate(manual, now)) {
-        const bool fullPass = task->fullPass;
         try {
             jobs.start(hwnd, std::move(*task));
         } catch (...) {
-            model.cliUpdateStartFailed(fullPass, now);
+            WorkerResult failed = std::move(*task);
+            model.acceptWorkerResult(failed, now);
         }
     }
     scheduleClis();
@@ -44,6 +44,11 @@ void GadgetWindow::done(LPARAM message) {
     }
     const bool reorder = model.view.reorder.lifted() >= 0 || (captured && pressed.action == Action::ReorderAccount);
     const auto effects = model.acceptWorkerResult(*result, nowEpochSeconds());
+    if (effects.relaunch) {
+        relaunchOnExit = true;
+        close();
+        return;
+    }
     if (reorder && effects.cancelReorder) settings.stopReorder();
     for (const auto& account : effects.fetch) fetch(account, effects.manual);
     if (std::holds_alternative<CliUpdateTaskResult>(*result)) scheduleClis();

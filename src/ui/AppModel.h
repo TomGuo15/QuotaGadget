@@ -11,6 +11,7 @@ struct WorkerEffects {
     std::span<const AccountSpec> fetch;
     bool manual = false;
     bool cancelReorder = false;
+    bool relaunch = false;
 };
 
 struct AppModel {
@@ -20,6 +21,8 @@ struct AppModel {
     AppConfig config;
     View view;
     cliUpdate::CliUpdateSchedule cliSchedule;
+    int64_t appDue{};
+    int64_t nextUpdateDue() const;
 
     bool saveConfigChecked();
     void saveCacheChecked();
@@ -28,7 +31,6 @@ struct AppModel {
     void commitAccountReorder(uint64_t now);
     std::optional<AddAccountResult> prepareAddAccount(ProviderKind);
     std::optional<CliUpdateTaskResult> prepareCliUpdate(bool manual, int64_t now);
-    void cliUpdateStartFailed(bool fullPass, int64_t now);
     WorkerEffects acceptWorkerResult(WorkerResult&, int64_t now);
 
     bool toggleSetting(bool&);

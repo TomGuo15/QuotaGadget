@@ -71,6 +71,8 @@ std::optional<std::string> parseCliVersion(ProviderKind provider, std::string_vi
     return std::nullopt;
 }
 
+bool validSemVer(std::string_view version) { return validVersion(version); }
+
 int compareSemVer(std::string_view a, std::string_view b) {
     a = take(a, '+');
     b = take(b, '+');
@@ -113,6 +115,7 @@ CliUpdateSummary summarizeCliUpdates(const Results& results) {
             desktop = true;
             break;
         case CliUpdateStatus::Failed:
+            summary.busy[i] = true; // Retry transient failures as well as busy providers.
             ++failed;
             break;
         case CliUpdateStatus::NotFound:

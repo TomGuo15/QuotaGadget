@@ -1,4 +1,6 @@
 #import "MacApp.h"
+#include <crt_externs.h>
+#include <spawn.h>
 
 using namespace qg;
 
@@ -33,6 +35,25 @@ using namespace qg;
         popover.behavior = NSPopoverBehaviorTransient;
     }
     const auto effects = model->acceptWorkerResult(job->result, nowEpochSeconds());
+    if (effects.relaunch) {
+        const auto exe = wideToUtf8(joinPath(installedAppPath(), L"Contents/MacOS/QuotaGadget"));
+        char* argv[]{const_cast<char*>(exe.c_str()), nullptr};
+        pid_t pid;
+        posix_spawnattr_t attr;
+        bool spawned = false;
+        if (!posix_spawnattr_init(&attr)) {
+            spawned = !posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT) &&
+                      !posix_spawn(&pid, exe.c_str(), nullptr, &attr, argv, *_NSGetEnviron());
+            posix_spawnattr_destroy(&attr);
+        }
+        if (spawned) {
+            [popover close];
+            [NSStatusBar.systemStatusBar removeStatusItem:statusItem];
+            [NSApp terminate:nil];
+            return;
+        }
+        model->view.cliUpdateStatus = L"Updated · Reopen app";
+    }
     for (const auto& account : effects.fetch) [self fetch:account manual:effects.manual];
     [self arrange];
 }

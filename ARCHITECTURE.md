@@ -65,7 +65,7 @@ Codex reads OAuth quota and can query the local CLI for an owned profile.
 Claude uses OAuth and can read local Claude Desktop usage history.
 Antigravity checks its local daemon, then uses the CLI and caches the tier.
 The providers treat imported default credentials as read-only.
-`CliUpdater` uses the same provider locks for version reads and updates.
+`CliUpdater` uses the same provider locks for version reads and updates. The same scheduled worker checks `AppUpdater` first: it selects a newer stable GitHub release, preflights the install location, then verifies a bounded HTTPS download against `SHA256SUMS.txt` using the OS SHA-256 implementation. `AppInstall` stages and replaces the executable or verified app bundle; the UI host relaunches only after a successful swap. An installed app defers the CLI pass until restart.
 
 ## Workers and window state
 
@@ -107,7 +107,7 @@ The linker applies `/LTCG`, dead-code removal, and identical COMDAT folding.
 Flat renderer caches and a flat child environment keep lookup code small.
 Namespace-scope initialization avoids function-local static guards, and the
 Windows build uses the inbox CRT for locale-independent JSON number conversion.
-The embedded PNG and icon frames use lossless compression.
+The embedded images use PNG compression; larger launcher icon frames use indexed color to keep the executable within budget.
 The resulting native PE must be smaller than 307,200 bytes.
 The production image has standard Windows PE sections and imports only inbox DLLs.
 

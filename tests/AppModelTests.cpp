@@ -132,21 +132,22 @@ void signInAndCliUpdates() {
               !model.prepareAddAccount(ProviderKind::Antigravity) && !model.view.signingIn,
           "completed local sign-in fetches once and prevents duplicate Antigravity sign-in");
 
-    model.config.autoUpdateClis = false;
+    model.config.autoUpdateApp = model.config.autoUpdateClis = false;
     const auto now = model.cliSchedule.fullDue;
     check(!model.prepareCliUpdate(false, now), "disabled automatic check stays idle when due");
     auto update = model.prepareCliUpdate(true, now);
-    check(update && update->fullPass && update->targets == cliUpdate::all && model.view.updatingClis &&
+    check(update && update->checkApp && update->fullPass && update->targets == cliUpdate::all && model.view.updatingClis &&
               !model.prepareCliUpdate(true, now),
           "manual update covers every CLI and prevents overlapping checks");
     update->success = true;
+    update->app = appUpdate::Result::Current;
     update->summary.busy[1] = true;
     update->summary.message = L"One CLI is busy";
     work = std::move(*update);
     model.acceptWorkerResult(work, now);
     const auto saved = loadConfigFile(f.options.config);
     check(!model.view.updatingClis && model.view.cliUpdateStatus == L"One CLI is busy" &&
-              saved.lastCliUpdateUtc == now && saved.cliUpdateRetryMask == 2 &&
+              saved.lastAppUpdateUtc == now && saved.lastCliUpdateUtc == now && saved.cliUpdateRetryMask == 2 &&
               saved.cliUpdateRetryUtc == now + cliUpdate::retryInterval,
           "completion persists successful check time and the busy provider retry");
     model.config.autoUpdateClis = true;
@@ -154,6 +155,23 @@ void signInAndCliUpdates() {
     const auto due = model.prepareCliUpdate(false, saved.cliUpdateRetryUtc);
     check(due && !due->fullPass && due->targets == cliUpdate::Targets{false, true, false},
           "only the busy provider is checked on retry");
+    work = *due;
+    model.acceptWorkerResult(work, saved.cliUpdateRetryUtc);
+    model.config.autoUpdateApp = true;
+    model.config.autoUpdateClis = false;
+    auto app = model.prepareCliUpdate(false, model.appDue);
+    check(app && app->checkApp && app->targets == cliUpdate::Targets{}, "app-only automatic check");
+    const auto failedAt = model.appDue;
+    work = *app;
+    check(!model.acceptWorkerResult(work, failedAt).relaunch && model.appDue == failedAt + cliUpdate::retryInterval &&
+          loadConfigFile(f.options.config).appUpdateRetryUtc == model.appDue, "transient app failure retries in one hour");
+    update = model.prepareCliUpdate(true, model.appDue);
+    update->app = appUpdate::Result::Installed;
+    work = *update;
+    const auto restartedAt = model.appDue;
+    check(model.acceptWorkerResult(work, restartedAt).relaunch && model.config.lastCliUpdateUtc == now &&
+          model.config.lastAppUpdateUtc == restartedAt && !model.config.appUpdateRetryUtc,
+          "verified replacement relaunches without advancing CLI schedule");
 }
 } // namespace
 

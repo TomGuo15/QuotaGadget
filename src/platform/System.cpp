@@ -1,4 +1,5 @@
 #include "System.h"
+#include "AppInstall.h"
 #include "core/Types.h"
 #include <shellapi.h>
 #include <string>
@@ -15,10 +16,9 @@ bool setLaunchAtStartup(bool enable) {
         const auto result = RegDeleteValueW(key.value, L"QuotaGadget");
         return result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND;
     }
-    wchar_t path[32768];
-    const auto size = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
-    if (!size || size >= std::size(path)) return false;
-    const auto command = joinText({L"\"", std::wstring_view(path, size), L"\" --startup"});
+    const auto path = installedAppPath();
+    if (path.empty()) return false;
+    const auto command = joinText({L"\"", path, L"\" --startup"});
     return RegSetValueExW(key.value, L"QuotaGadget", 0, REG_SZ, reinterpret_cast<const BYTE*>(command.c_str()),
                           static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }

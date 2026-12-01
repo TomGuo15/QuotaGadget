@@ -20,7 +20,7 @@ frameworks=(-framework AppKit -framework CoreGraphics -framework CoreText -frame
             -framework ImageIO -framework Security -framework ServiceManagement)
 shared=(src/core/*.cpp src/providers/*.cpp src/platform/{FileSystem,ProcessDetection}.cpp
         src/ui/{Theme,LayoutBuilder,GadgetLayout,SettingsLayout,AppModel,OverlayLayout,WorkerTask}.cpp
-        src/mac/{PlatformMac,ProcessMac,HttpMac,ProvidersMac,RendererMac,MainMac,TasksMac}.mm)
+        src/mac/{PlatformMac,ProcessMac,HttpMac,AppInstallMac,ProvidersMac,RendererMac,MainMac,TasksMac}.mm)
 tests=(tests/{Tests,AppModelTests,ReorderTests,ProviderParserTests,LayoutTests,RadialLayoutTests,RefactorTests,CliUpdaterTests}.cpp
        src/mac/{TestsMac,PlatformTests,ProviderTestsMac,PreviewMac}.mm)
 

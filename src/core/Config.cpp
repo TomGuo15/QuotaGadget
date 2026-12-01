@@ -90,6 +90,9 @@ AppConfig parseConfigJson(std::string_view text) {
     c.launchAtStartup = root[startupKey].flag();
     c.compact = root["collapsed"].flag(root["compact"].flag());
     c.hidden = root["hidden"].flag();
+    c.autoUpdateApp = root["autoUpdateApp"].flag(true);
+    c.lastAppUpdateUtc = parseIsoTimestamp(root["lastAppUpdateUtc"].stringView());
+    c.appUpdateRetryUtc = parseIsoTimestamp(root["appUpdateRetryUtc"].stringView());
     c.autoUpdateClis = root["autoUpdateClis"].flag(true);
     c.lastCliUpdateUtc = parseIsoTimestamp(root["lastCliUpdateUtc"].stringView());
     c.cliUpdateRetryUtc = parseIsoTimestamp(root["cliUpdateRetryUtc"].stringView());
@@ -123,6 +126,9 @@ Json serializeConfigJson(const AppConfig& c) {
     if (root["compact"].kind != Json::Null) root.setFlag("compact", c.compact);
     root.setFlag("hidden", c.hidden);
     root.setString("theme", c.theme);
+    root.setFlag("autoUpdateApp", c.autoUpdateApp);
+    root.set("lastAppUpdateUtc", timestamp(c.lastAppUpdateUtc));
+    root.set("appUpdateRetryUtc", timestamp(c.appUpdateRetryUtc));
     root.setFlag("autoUpdateClis", c.autoUpdateClis);
     root.set("lastCliUpdateUtc", timestamp(c.lastCliUpdateUtc));
     root.set("cliUpdateRetryUtc", timestamp(c.cliUpdateRetryUtc));

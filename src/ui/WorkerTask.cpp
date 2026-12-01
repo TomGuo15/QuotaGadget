@@ -42,7 +42,9 @@ void executeTask(DiscoverResult& task, CancelToken stop) {
 }
 
 void executeTask(CliUpdateTaskResult& task, CancelToken stop) {
-    task.summary = cliUpdate::summarizeCliUpdates(cliUpdate::run(task.targets, stop));
+    if (task.checkApp) task.app = appUpdate::run(stop);
+    if (task.app != appUpdate::Result::Installed && task.targets != cliUpdate::Targets{} && !stop.stop_requested())
+        task.summary = cliUpdate::summarizeCliUpdates(cliUpdate::run(task.targets, stop));
     task.success = !stop.stop_requested();
 }
 

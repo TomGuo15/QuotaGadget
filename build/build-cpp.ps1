@@ -46,7 +46,7 @@ $flags = @('/nologo','/std:c++20','/O1','/Oi','/Os','/Ob1','/GL','/Gy','/Gw','/M
            '/DUNICODE','/D_UNICODE','/DNOMINMAX','/DWIN32_LEAN_AND_MEAN','/DNDEBUG',"/I$src")
 $link = @('/nologo','/MACHINE:X64','/LTCG','/OPT:REF','/OPT:ICF=10','/INCREMENTAL:NO','/WX','/MANIFEST:NO',
           'd2d1.lib','dwrite.lib','d3d11.lib','dxgi.lib','dcomp.lib','windowscodecs.lib','dwmapi.lib',
-          '/NODEFAULTLIB:libucrt.lib','ucrt.lib','winhttp.lib','shell32.lib','advapi32.lib','user32.lib','gdi32.lib',
+          '/NODEFAULTLIB:libucrt.lib','ucrt.lib','winhttp.lib','bcrypt.lib','shell32.lib','advapi32.lib','user32.lib','gdi32.lib',
           'ole32.lib','uuid.lib')
 $shared = @($sharedFiles | ForEach-Object { $_.BaseName + '.obj' }) + 'Gadget.res'
 $appObjects = $shared + 'main.obj'

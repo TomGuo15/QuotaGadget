@@ -28,6 +28,7 @@ void cliProcessTests();
 void cliScheduleTests();
 void cliUpdateCommandTests();
 void cliSettingsTests();
+void appUpdateTests();
 void providerParserTests();
 void windowChrome();
 void coreContracts();
@@ -359,7 +360,8 @@ int runAll() {
 #ifdef _WIN32
                           {"hidden CLI update commands and cancellation", cliUpdateCommandTests},
 #endif
-                          {"CLI update settings", cliSettingsTests},
+                          {"unified update settings", cliSettingsTests},
+                          {"verified app replacement", appUpdateTests},
                           {"portable core contracts", qg::test::coreContracts},
                           {"shared application model", appModelTests},
                           {"widget context menu and account tooltips", qg::test::widgetMenuAndTooltips},

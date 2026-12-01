@@ -275,6 +275,7 @@ void macUpdateImages(const Fixture& fixture, const fs::path& target) {
     fs::copy_file("/usr/bin/true", fixture.root / executable);
     fs::permissions(fixture.root / executable, fs::perms::owner_write, fs::perm_options::add);
     fixture.write(fs::path(app) / bundleMarker, "new");
+    fs::permissions(fixture.root / app, fs::perms::owner_all);
     require(macFixtureTool(fixture, L"/usr/bin/codesign", L"--force --sign - image/QuotaGadget.app").has_value() &&
             macFixtureTool(fixture, L"/usr/bin/codesign", L"--verify --deep --strict image/QuotaGadget.app").has_value(),
             "ad-hoc sign and verify the miniature app");
@@ -311,6 +312,8 @@ void macUpdateImages(const Fixture& fixture, const fs::path& target) {
     require(update("signed.dmg") == Result::Installed && readFileBytes((target / bundleMarker).wstring()) == "new" &&
             macFixtureTool(fixture, L"/usr/bin/codesign", L"--verify --deep --strict QuotaGadget.app").has_value(),
             "install a verified signed bundle from a real image");
+    require(fs::status(target).permissions() == static_cast<fs::perms>(0755),
+            "installed app bundle root is readable and traversable by other users");
     clean();
 
     fs::create_directory(fixture.root / "readonly");

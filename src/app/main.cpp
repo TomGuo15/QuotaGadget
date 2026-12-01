@@ -1,4 +1,6 @@
+#include "Relaunch.h"
 #include "ui/GadgetWindow.h"
+#include <cstring>
 #include <objbase.h>
 #include <shellapi.h>
 
@@ -27,18 +29,19 @@ int runApplication(HINSTANCE instance) {
             result = mutex ? 0 : 1;
         else {
             const auto path = installedAppPath();
-            if (interactive && !path.empty()) DeleteFileW((path + L".old").c_str());
+            if (interactive && !path.empty()) {
+                auto stale = path + L".old";
+                DeleteFileW(stale.c_str());
+                constexpr std::wstring_view suffix = L".new";
+                // Reuse the .old buffer; both suffixes have the same length.
+                std::memcpy(stale.data() + path.size(), suffix.data(), suffix.size() * sizeof(wchar_t));
+                DeleteFileW(stale.c_str());
+            }
             GadgetWindow app(std::move(options));
             result = app.show(instance);
             if (app.relaunchOnExit) {
                 mutex = {};
-                STARTUPINFOW startup{};
-                startup.cb = sizeof(startup);
-                PROCESS_INFORMATION child{};
-                if (CreateProcessW(path.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &child)) {
-                    CloseHandle(child.hThread);
-                    CloseHandle(child.hProcess);
-                } else result = 1;
+                if (!launchReplacement(path)) result = 1;
             }
         }
     } catch (...) {

@@ -20,10 +20,10 @@ jobs:
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           powershell -NoProfile -ExecutionPolicy Bypass -File build\build-cpp.ps1 -RenderPreviews obj\v1-previews
-      - name: Verify normal Windows startup removes a stale updater backup
+      - name: Verify Windows relaunch from a spaced path and stale update cleanup
         shell: powershell
         run: |
-          $fixture = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          $fixture = Join-Path $env:RUNNER_TEMP "QuotaGadget relaunch $([guid]::NewGuid())"
           $env:APPDATA = Join-Path $fixture 'roaming'
           $env:LOCALAPPDATA = Join-Path $fixture 'local'
           $env:USERPROFILE = $fixture
@@ -33,24 +33,18 @@ jobs:
           '{"accounts":[],"autoUpdateApp":false,"autoUpdateClis":false}' |
             Set-Content -Encoding ascii (Join-Path $data 'accounts.json')
           $app = Join-Path $fixture 'QuotaGadget.exe'
-          $backup = "$app.old"
-          Copy-Item dist/QuotaGadget.exe $app
-          Copy-Item $app $backup
-          $process = $null
           try {
-            $process = Start-Process -FilePath $app -WindowStyle Hidden -PassThru
-            $timer = [Diagnostics.Stopwatch]::StartNew()
-            while ((Test-Path -LiteralPath $backup) -and !$process.HasExited -and $timer.Elapsed.TotalSeconds -lt 10) {
-              Start-Sleep -Milliseconds 100
+            Copy-Item dist/QuotaGadget.exe $app
+            Copy-Item $app "$app.old"
+            'partial update' | Set-Content -Encoding ascii "$app.new"
+            & .\obj\cpp-release\QuotaGadgetTests.exe --smoke-relaunch $app
+            if ($LASTEXITCODE -ne 0) { throw 'Relaunch smoke check failed.' }
+            if ((Test-Path -LiteralPath "$app.old") -or (Test-Path -LiteralPath "$app.new") -or
+                !(Test-Path -LiteralPath $app)) {
+              throw 'Normal startup did not remove the stale updater files and retain the executable.'
             }
-            if ((Test-Path -LiteralPath $backup) -or !(Test-Path -LiteralPath $app)) {
-              throw 'Normal startup did not remove only the stale updater backup.'
-            }
+            Write-Host 'PASS startup removed .old and .new without deleting the executable'
           } finally {
-            if ($process -and !$process.HasExited) {
-              $process.Kill()
-              if (!$process.WaitForExit(5000)) { throw 'Fixture process did not exit.' }
-            }
             Remove-Item -LiteralPath $fixture -Recurse -Force
           }
       - name: Smoke-test the Windows installer with a local release

@@ -4,6 +4,7 @@
 #include <CommonCrypto/CommonDigest.h>
 #include <signal.h>
 #include <sys/mount.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace qg {
@@ -65,6 +66,8 @@ bool AppInstall::replace(std::string_view bytes, CancelToken stop) {
     NSString* source = [mnt stringByAppendingPathComponent:@"QuotaGadget.app"];
     if (!tool(@"/usr/bin/ditto", @[source, staged.path], stop)) return false;
     tool(@"/usr/bin/xattr", @[@"-dr", @"com.apple.quarantine", staged.path], stop);
+    // The staging directory starts with mkdtemp's private mode, but becomes the installed bundle root.
+    if (chmod(staged.path.fileSystemRepresentation, 0755)) return false;
     if (!tool(@"/usr/bin/codesign", @[@"--verify", @"--deep", @"--strict", staged.path], stop) || stop.stop_requested()) return false;
     const char* next = staged.path.fileSystemRepresentation;
     const char* live = bundle.fileSystemRepresentation;

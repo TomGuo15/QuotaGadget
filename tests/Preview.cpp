@@ -1,5 +1,6 @@
 #include "Preview.h"
 #include "PreviewSamples.h"
+#include "app/Relaunch.h"
 #include "ui/HoverBarWindow.h"
 #include "ui/PopupMenuWindow.h"
 #include "ui/RenderGraphics.h"
@@ -8,6 +9,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <ctime>
 
 namespace qg {
@@ -183,11 +185,36 @@ int renderAllPreviews(const std::wstring& directory) {
 
 namespace qg::test {
 int runAll();
+
+int smokeRelaunch(const std::wstring& path) {
+    auto child = launchReplacement(path);
+    if (!child) {
+        std::fprintf(stderr, "Relaunch failed to start (Win32 error %lu)\n", GetLastError());
+        return 1;
+    }
+    const auto wait = WaitForSingleObject(child.value, 2000);
+    if (wait == WAIT_OBJECT_0) {
+        DWORD code{};
+        GetExitCodeProcess(child.value, &code);
+        std::fprintf(stderr, "Relaunched app exited before 2 seconds (exit %lu)\n", code);
+        return 1;
+    }
+    if (!TerminateProcess(child.value, 0) || WaitForSingleObject(child.value, 5000) != WAIT_OBJECT_0 ||
+        wait != WAIT_TIMEOUT) {
+        std::fputs("Could not observe and clean up the relaunched app\n", stderr);
+        return 1;
+    }
+    std::puts("PASS relaunched app stayed running for 2 seconds");
+    return 0;
 }
+} // namespace qg::test
 
 int wmain(int argc, wchar_t** argv) {
     if (argc == 1) return qg::test::runAll();
-    if (argc != 3 || std::wstring_view(argv[1]) != L"--render-previews") return 2;
+    if (argc != 3) return 2;
+    const std::wstring_view mode(argv[1]);
+    if (mode == L"--smoke-relaunch") return qg::test::smokeRelaunch(argv[2]);
+    if (mode != L"--render-previews") return 2;
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
     const auto result = qg::renderAllPreviews(argv[2]);
     CoUninitialize();

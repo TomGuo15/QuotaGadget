@@ -1,6 +1,7 @@
 #pragma once
 #include "Layout.h"
 #include <algorithm>
+#include <span>
 
 namespace qg {
 
@@ -33,6 +34,8 @@ ScreenPoint<T> placeTooltipOrigin(ScreenEdges<T> owner, ScreenEdges<T> work, Scr
 
 struct TextExtent { float width, height; };
 using TextMeasureFn = TextExtent (*)(const Item&, float width, void* context);
+Layout buildPopupMenuLayout(std::span<const MenuItem> items, bool light, float scale, int active,
+                            TextMeasureFn measure, void* context);
 Layout buildTooltipLayout(std::wstring_view text, bool light, float maxWidth, float maxHeight,
                           TextMeasureFn measure, void* context);
 

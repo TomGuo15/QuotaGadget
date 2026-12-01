@@ -1,17 +1,24 @@
 #import "MacApp.h"
+#import <QuartzCore/CALayer.h>
 #include "platform/System.h"
 #include <algorithm>
 #include <cmath>
 
 using namespace qg;
 
+@interface QuickMenuPanel : NSPanel
+@end
+@implementation QuickMenuPanel
+- (BOOL)canBecomeKeyWindow { return YES; }
+@end
+
 namespace {
 NSString* stringValue(std::wstring_view s) {
     const auto bytes = wideToUtf8(s);
     return [[NSString alloc] initWithBytes:bytes.data() length:bytes.size() encoding:NSUTF8StringEncoding];
 }
-NSPanel* panel(NSView* content, BOOL interactive) {
-    NSPanel* p = [[NSPanel alloc] initWithContentRect:content.bounds
+NSPanel* panel(NSView* content, BOOL interactive, Class panelClass = [NSPanel class]) {
+    NSPanel* p = [[panelClass alloc] initWithContentRect:content.bounds
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
     p.opaque = NO;
@@ -42,16 +49,13 @@ void hideChild(NSPanel* p) {
 }
 @end
 
-@interface GadgetView : DrawingView {
+@interface TrackedView : DrawingView {
 @public
     __weak MacApp* app;
-    BOOL isBar;
-    Hit pressed;
-    float grab;
     NSTrackingArea* tracking;
 }
 @end
-@implementation GadgetView
+@implementation TrackedView
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event; return YES; }
 - (void)updateTrackingAreas {
@@ -61,6 +65,54 @@ void hideChild(NSPanel* p) {
         NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways owner:self userInfo:nil];
     [self addTrackingArea:tracking];
 }
+@end
+
+@interface QuickMenuView : TrackedView {
+    Hit pressed;
+}
+@end
+@implementation QuickMenuView
+- (Hit)hitForEvent:(NSEvent*)event {
+    NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    return drawing->hit(p.x, p.y);
+}
+- (void)mouseMoved:(NSEvent*)event {
+    const int row = [self hitForEvent:event].index;
+    drawing->items.front().rect = row < 0 ? Rect{} : drawing->regions[row].rect;
+    self.needsDisplay = YES;
+}
+- (void)mouseEntered:(NSEvent*)event { [self mouseMoved:event]; }
+- (void)mouseExited:(NSEvent*)event {
+    (void)event;
+    drawing->items.front().rect = {};
+    self.needsDisplay = YES;
+}
+- (void)mouseDown:(NSEvent*)event { pressed = [self hitForEvent:event]; }
+- (void)mouseUp:(NSEvent*)event {
+    const auto hit = [self hitForEvent:event];
+    const bool activate = hit.index >= 0 && hit.index == pressed.index;
+    pressed = {};
+    if (activate) {
+        auto owner = app;
+        [owner hideQuickMenu];
+        [owner activate:hit];
+    }
+}
+- (void)cancelOperation:(id)sender { (void)sender; [app hideQuickMenu]; }
+- (void)keyDown:(NSEvent*)event {
+    if (event.keyCode == 53) [self cancelOperation:self];
+    else [super keyDown:event];
+}
+@end
+
+@interface GadgetView : TrackedView {
+@public
+    BOOL isBar;
+    Hit pressed;
+    float grab;
+}
+@end
+@implementation GadgetView
 - (void)mouseEntered:(NSEvent*)event { (void)event; [app pointerChanged]; }
 - (void)mouseMoved:(NSEvent*)event { (void)event; [app pointerChanged]; }
 - (void)mouseExited:(NSEvent*)event {
@@ -141,6 +193,7 @@ void hideChild(NSPanel* p) {
 
 @implementation MacApp {
     Layout detail;
+    id localClicks, globalClicks;
     int64_t nextRefresh;
 }
 - (void)setNeedsThemeUpdate {
@@ -241,7 +294,7 @@ void hideChild(NSPanel* p) {
     [self pointerChanged];
 }
 - (void)pointerChanged {
-    if (!card.window.visible || (!popover.shown && !isolatedPanel.visible) || closing) {
+    if (menuPanel.visible || !card.window.visible || (!popover.shown && !isolatedPanel.visible) || closing) {
         hideChild(barPanel);
         hideChild(tooltip);
         return;
@@ -301,6 +354,7 @@ void hideChild(NSPanel* p) {
     (void)notification;
     model->view.reorder.clear();
     model->view.hoveredRow = -1;
+    [self hideQuickMenu];
     hideChild(tooltip);
     hideChild(barPanel);
 }
@@ -313,18 +367,53 @@ void hideChild(NSPanel* p) {
     else [self showCard];
 }
 - (void)quickMenu:(NSEvent*)event inView:(NSView*)source {
+    [self hideQuickMenu];
+    const NSRect work = source.window.screen.visibleFrame;
+    const NSRect button = [source.window convertRectToScreen:[source convertRect:source.bounds toView:nil]];
+    const NSPoint anchor = source == statusItem.button ? NSMakePoint(NSMinX(button), NSMinY(button))
+                                                       : [source.window convertPointToScreen:event.locationInWindow];
     hideChild(tooltip);
-    auto menu = [NSMenu new];
-    for (const auto& entry : macQuickMenu(model->config.compact)) {
-        auto item = [menu addItemWithTitle:stringValue(entry.label) action:@selector(menuAction:) keyEquivalent:@""];
-        item.target = self;
-        item.tag = static_cast<NSInteger>(entry.action);
-        item.state = entry.checked ? NSControlStateValueOn : NSControlStateValueOff;
-    }
-    [NSMenu popUpContextMenu:menu withEvent:event forView:source];
+    hideChild(barPanel);
+    menuLayout = makeMacPopupMenuLayout(macQuickMenu(model->config.compact), model->view.light);
+    menuLayout.glass = false;
+    auto view = [[QuickMenuView alloc] initWithFrame:NSMakeRect(0, 0, menuLayout.width, menuLayout.height)];
+    view->app = self;
+    view->drawing = &menuLayout;
+    auto effect = [[NSVisualEffectView alloc] initWithFrame:view.bounds];
+    effect.material = NSVisualEffectMaterialMenu;
+    effect.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    effect.state = NSVisualEffectStateActive;
+    effect.wantsLayer = YES;
+    effect.layer.cornerRadius = menuLayout.cornerRadius;
+    effect.layer.masksToBounds = YES;
+    [effect addSubview:view];
+    menuPanel = panel(effect, YES, [QuickMenuPanel class]);
+    menuPanel.appearance = [NSAppearance appearanceNamed:menuLayout.light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
+    menuPanel.level = NSPopUpMenuWindowLevel;
+    menuPanel.acceptsMouseMovedEvents = YES;
+    const CGFloat x = std::clamp(anchor.x, NSMinX(work), std::max(NSMinX(work), NSMaxX(work) - menuLayout.width));
+    const CGFloat y = std::clamp(anchor.y - menuLayout.height, NSMinY(work), std::max(NSMinY(work), NSMaxY(work) - menuLayout.height));
+    [menuPanel setFrameOrigin:NSMakePoint(x, y)];
+    if (popover.shown || isolatedPanel.visible) [card.window addChildWindow:menuPanel ordered:NSWindowAbove];
+    [menuPanel makeKeyAndOrderFront:nil];
+    [menuPanel makeFirstResponder:view];
+    const auto clicks = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
+    localClicks = [NSEvent addLocalMonitorForEventsMatchingMask:clicks handler:^NSEvent*(NSEvent* e) {
+        if (e.window != self->menuPanel) [self hideQuickMenu];
+        return e;
+    }];
+    globalClicks = [NSEvent addGlobalMonitorForEventsMatchingMask:clicks handler:^(NSEvent*) { [self hideQuickMenu]; }];
 }
-- (void)menuAction:(NSMenuItem*)item {
-    [self activate:{static_cast<Action>(item.tag), -1, {}}];
+- (void)hideQuickMenu {
+    if (localClicks) [NSEvent removeMonitor:localClicks];
+    if (globalClicks) [NSEvent removeMonitor:globalClicks];
+    localClicks = globalClicks = nil;
+    hideChild(menuPanel);
+    menuPanel = nil;
+}
+- (void)applicationDidResignActive:(NSNotification*)notification {
+    (void)notification;
+    [self hideQuickMenu];
 }
 - (void)activate:(Hit)hit {
     switch (hit.action) {
@@ -371,6 +460,7 @@ void hideChild(NSPanel* p) {
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
     (void)sender;
     closing = true;
+    [self hideQuickMenu];
     [timer invalidate];
     [animation invalidate];
     for (const auto& job : jobs) job->cancel.requestStop();

@@ -205,15 +205,20 @@ void drawArc(CGContextRef context, const Item& item, bool light) {
     }
 }
 
+TextExtent measureText(const Item& item, float width, void*) {
+    auto text = attributed(item);
+    auto setter = owned(CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)text));
+    const auto size = frameSize(setter.get(), width);
+    return {static_cast<float>(size.width), static_cast<float>(size.height)};
+}
 } // namespace
 
 Layout makeMacTooltipLayout(std::wstring_view text, bool light, float maxWidth, float maxHeight) {
-    return buildTooltipLayout(text, light, maxWidth, maxHeight, [](const Item& item, float width, void*) {
-        auto text = attributed(item);
-        auto setter = owned(CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)text));
-        const auto size = frameSize(setter.get(), width);
-        return TextExtent{static_cast<float>(size.width), static_cast<float>(size.height)};
-    }, nullptr);
+    return buildTooltipLayout(text, light, maxWidth, maxHeight, measureText, nullptr);
+}
+
+Layout makeMacPopupMenuLayout(std::span<const MenuItem> items, bool light, int active) {
+    return buildPopupMenuLayout(items, light, 2.0f, active, measureText, nullptr);
 }
 
 CGPoint macTooltipOrigin(CGRect owner, CGRect visibleFrame, CGSize tooltip, bool compact) {
@@ -269,9 +274,9 @@ void drawLayout(CGContextRef context, const Layout& layout) {
     CGContextRestoreGState(context);
 }
 
-std::array<MenuItem, 4> macQuickMenu(bool compact) {
+std::array<MenuItem, 5> macQuickMenu(bool compact) {
     return {{{Action::Refresh, L"Refresh"}, {Action::ToggleCompact, L"Compact", compact},
-             {Action::Settings, L"Settings"}, {Action::Quit, L"Quit", false, true}}};
+             {Action::Settings, L"Settings"}, {Action::Surface, nullptr}, {Action::Quit, L"Quit", false, true}}};
 }
 
 } // namespace qg

@@ -96,11 +96,11 @@ struct SettingsBuilder : Builder {
             x += add.width + 6;
         }
         y += 27;
-        if (v.signingIn) {
+        if (v.signingIn || !v.status.empty()) {
             y += 4;
             const std::wstring_view status = v.status.empty() ? L"Signing in…" : std::wstring_view(v.status);
-            text({16, y, 186, 27}, status, 11, Ink::SecondaryText);
-            button({214, y, 58, 25}, L"Cancel", Action::Cancel);
+            text({16, y, v.signingIn ? 186.f : 250.f, 27}, status, 11, Ink::SecondaryText);
+            if (v.signingIn) button({214, y, 58, 25}, L"Cancel", Action::Cancel);
             y += 27;
         }
         y += 12;

@@ -481,6 +481,12 @@ void cliSettingsTests() {
     require(autoRow.y == preference.y + preference.h && control(Action::ThemeAuto).y > autoRow.y &&
             update.x == 16 && update.h == 24 && update.y == control(Action::Quit).y,
             "one auto-update preference before Theme; version and Quit share the footer");
+    view.status = L"Could not save settings.";
+    layout = makeSettingsLayout(config, view);
+    require(std::any_of(layout.items.begin(), layout.items.end(), [&](const Item& item) {
+                return item.text == view.status && item.rect.w == 250;
+            }) && !hasAction(layout, Action::Cancel), "finished sign-in or save errors use the full status row");
+    view.status.clear();
     view.updatingClis = true;
     layout = makeLayout(config, view);
     require(!hasAction(layout, Action::UpdateClis) && label(L"v1.2.1 · Checking…"), "cannot re-check while busy");

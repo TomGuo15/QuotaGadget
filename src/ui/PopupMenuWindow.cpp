@@ -1,5 +1,5 @@
 #include "PopupMenuWindow.h"
-#include "LayoutBuilder.h"
+#include "OverlayLayout.h"
 #include <windowsx.h>
 #include <cmath>
 
@@ -7,69 +7,14 @@ namespace qg {
 namespace {
 
 constexpr wchar_t popupClass[] = L"QuotaGadget.PopupMenu";
-constexpr float padding = 5, rowHeight = 30, labelLeft = 31, labelRight = 32;
 
 } // namespace
 
 Layout makePopupMenuLayout(Surface& surface, const MenuItems& items, bool light, UINT dpi, int active) {
-    Builder menu(light);
-    // Reserve the first item for selection so changing it leaves the rest of the layout intact.
-    menu.box({}, light ? Ink::Tonal : Ink::Elevated, 7);
-    menu.out.cornerRadius = 12;
-    menu.out.width = 164;
-    float y = padding;
-    for (int i = 0; i < static_cast<int>(items.size()); ++i) {
-        const auto& item = items[i];
-        if (!item.label) {
-            menu.region({}, Action::Surface);
-            const float scale = dpi / 96.0f;
-            menu.box({padding + 8, std::floor((y + 4) * scale) / scale, 0, 1 / scale}, Ink::Divider);
-            y += 9;
-            continue;
-        }
-        menu.region({padding, y, 0, rowHeight}, item.action, {}, i);
-        const Rect icon{padding + 7, y, 12, rowHeight};
-        switch (item.action) {
-        case Action::Refresh:
-            menu.add(Mark::Refresh, icon, Ink::Secondary);
-            break;
-        case Action::ToggleCompact:
-            menu.add(item.checked ? Mark::Expand : Mark::Collapse, icon, Ink::Secondary);
-            break;
-        case Action::Settings:
-            menu.add(Mark::Gear, icon, Ink::Secondary);
-            break;
-        case Action::Quit:
-            menu.add(Mark::Close, icon).rgb = light ? 0xdc2626 : 0xfca5a5;
-            break;
-        default: break;
-        }
-        auto& label = menu.text({labelLeft, y, 0, rowHeight}, item.label, 16);
-        if (item.destructive) label.rgb = light ? 0xdc2626 : 0xfca5a5;
-        const auto width = surface.measureText(label).widthIncludingTrailingWhitespace;
-        menu.out.width = std::max(menu.out.width, std::ceil(width) + labelLeft + labelRight);
-        if (item.checked) {
-            auto& check = menu.text({0, y, 16, rowHeight}, L"✓", 16, Ink::Accent, true, Align::Center);
-            if (light) check.rgb = 0x2563eb;
-        }
-        y += rowHeight;
-    }
-    menu.out.width = std::min(menu.out.width, 176.0f);
-    menu.out.height = y + padding;
-    for (auto& region : menu.out.regions) region.rect.w = menu.out.width - 2 * padding;
-    for (auto& item : menu.out.items) {
-        if (item.mark == Mark::Text) {
-            if (item.ink == Ink::Accent)
-                item.rect.x = menu.out.width - 28;
-            else
-                item.rect.w = menu.out.width - labelLeft - labelRight;
-        } else if (item.ink == Ink::Divider) {
-            item.rect.w = menu.out.width - 2 * item.rect.x;
-        }
-    }
-    if (active >= 0 && active < static_cast<int>(items.size()) && items[active].label)
-        menu.out.items.front().rect = menu.out.regions[active].rect;
-    return std::move(menu.out);
+    return buildPopupMenuLayout(items, light, dpi / 96.0f, active, [](const Item& item, float width, void* ctx) {
+        const auto metrics = static_cast<Surface*>(ctx)->measureText(item, width);
+        return TextExtent{metrics.widthIncludingTrailingWhitespace, metrics.height};
+    }, &surface);
 }
 
 RECT placePopupMenuRect(RECT work, POINT anchor, SIZE size, LONG gap, bool tray) {

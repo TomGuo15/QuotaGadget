@@ -73,24 +73,6 @@ void save(const std::filesystem::path& file, const Layout& base, const Layout* o
     if (!written) throw std::runtime_error("Could not write preview PNG");
 }
 
-Layout quickMenuPreview(const View& view) {
-    Builder menu(view.light);
-    menu.out.width = 132;
-    menu.out.cornerRadius = 9;
-    float y = 5;
-    for (const auto& item : macQuickMenu(true)) {
-        if (item.action == Action::Quit) {
-            menu.box({8, y + 3, menu.out.width - 16, 1}, Ink::Divider);
-            y += 7;
-        }
-        if (item.checked) menu.text({8, y, 16, 22}, L"✓", 13, Ink::Primary, true, Align::Center);
-        menu.text({29, y, menu.out.width - 35, 22}, item.label, 13);
-        y += 22;
-    }
-    menu.out.height = y + 5;
-    return std::move(menu.out);
-}
-
 } // namespace
 
 void testMacRenderer() {
@@ -155,7 +137,7 @@ int renderMacPreviews(const char* directory) {
                 view.hoveredRow = -1;
                 view.face = Face::Settings;
                 save(dir / (prefix + "settings.png"), makeLayout(config, view));
-                save(dir / (prefix + "menu.png"), quickMenuPreview(view));
+                save(dir / (prefix + "menu.png"), makeMacPopupMenuLayout(macQuickMenu(true), light, 0));
             }
             return 0;
         } catch (const std::exception& ex) {

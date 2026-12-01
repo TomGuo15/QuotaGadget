@@ -18,6 +18,7 @@ void checkPopoverControls() {
         ~Cleanup() {
             [app->timer invalidate];
             [app->animation invalidate];
+            [app hideQuickMenu];
             [app->popover close];
             [NSStatusBar.systemStatusBar removeStatusItem:app->statusItem];
             removeTemporaryTree(app->model->home);
@@ -44,23 +45,44 @@ void checkPopoverControls() {
     if (!app->popover.shown) throw std::runtime_error("status action did not present popover");
     if (app->layout.glass) throw std::runtime_error("Normal popover draws a second glass background");
     auto surface = app->popover.contentViewController.view.subviews.firstObject;
-    auto click = [&](NSPoint point, NSEventType type, NSInteger count) {
-        return [NSEvent mouseEventWithType:type location:[surface convertPoint:point toView:nil] modifierFlags:0
-                  timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:surface.window.windowNumber
+    auto click = [](NSView* target, NSPoint point, NSEventType type, NSInteger count) {
+        return [NSEvent mouseEventWithType:type location:[target convertPoint:point toView:nil] modifierFlags:0
+                  timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:target.window.windowNumber
                   context:nil eventNumber:1 clickCount:count pressure:1];
     };
-    [surface mouseDown:click(NSMakePoint(25, 25), NSEventTypeLeftMouseDown, 2)];
+    [surface mouseDown:click(surface, NSMakePoint(25, 25), NSEventTypeLeftMouseDown, 2)];
     if (!app->model->config.compact || !loadConfigFile(app->model->options.config).compact)
         throw std::runtime_error("double click persists Compact mode");
     if (app->layout.glass) throw std::runtime_error("Compact popover draws a second glass background");
-    [app activate:{Action::Settings, -1, {}}];
+    [surface rightMouseDown:click(surface, NSMakePoint(40, 20), NSEventTypeRightMouseDown, 1)];
+    settle();
+    if (!app->menuPanel.visible || app->menuLayout.glass || app->menuPanel.parentWindow != surface.window ||
+        !NSContainsRect(surface.window.screen.visibleFrame, app->menuPanel.frame))
+        throw std::runtime_error("card quick menu placement and native glass");
+    auto menuView = app->menuPanel.contentView.subviews.lastObject;
+    const NSPoint settingsRow = NSMakePoint(50, 80);
+    [menuView mouseMoved:click(menuView, settingsRow, NSEventTypeMouseMoved, 0)];
+    if (!app->menuLayout.items.front().rect.contains(settingsRow.x, settingsRow.y))
+        throw std::runtime_error("menu hover missed Settings");
+    [menuView mouseDown:click(menuView, settingsRow, NSEventTypeLeftMouseDown, 1)];
+    [menuView mouseUp:click(menuView, settingsRow, NSEventTypeLeftMouseUp, 1)];
+    if (app->menuPanel.visible || app->model->view.face != Face::Settings)
+        throw std::runtime_error("Settings click did not activate and dismiss the menu");
     const NSPoint done = NSMakePoint(240, 24);
-    [surface mouseDown:click(done, NSEventTypeLeftMouseDown, 1)];
-    [surface mouseUp:click(done, NSEventTypeLeftMouseUp, 1)];
+    [surface mouseDown:click(surface, done, NSEventTypeLeftMouseDown, 1)];
+    [surface mouseUp:click(surface, done, NSEventTypeLeftMouseUp, 1)];
     if (app->model->view.face != Face::Gadget || !app->jobs.empty())
         throw std::runtime_error("Settings Done hit target and isolated work suppression");
     clickStatus();
     if (app->popover.shown) throw std::runtime_error("second status click closes the popover");
+    [app quickMenu:click(button, NSZeroPoint, NSEventTypeRightMouseUp, 1) inView:button];
+    if (!app->menuPanel.visible || !NSContainsRect(button.window.screen.visibleFrame, app->menuPanel.frame))
+        throw std::runtime_error("status quick menu placement");
+    auto esc = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0
+        windowNumber:app->menuPanel.windowNumber context:nil characters:@"\033" charactersIgnoringModifiers:@"\033"
+        isARepeat:NO keyCode:53];
+    [app->menuPanel.firstResponder keyDown:esc];
+    if (app->menuPanel.visible || app->popover.shown) throw std::runtime_error("Escape did not dismiss just the menu");
 }
 }
 void macPresentationTests() {
@@ -74,11 +96,22 @@ void macPresentationTests() {
             throw std::runtime_error("macOS Settings labels");
     for (bool compact : {false, true}) {
         const auto menu = macQuickMenu(compact);
-        const std::wstring_view labels[]{L"Refresh", L"Compact", L"Settings", L"Quit"};
+        if (menu.size() != 5 || menu[3].label || menu[3].action != Action::Surface ||
+            menu[1].action != Action::ToggleCompact || menu[1].checked != compact ||
+            menu.back().action != Action::Quit || !menu.back().destructive)
+            throw std::runtime_error("quick menu entries or state");
+        const std::wstring_view labels[]{L"Refresh", L"Compact", L"Settings", L"", L"Quit"};
         for (size_t i = 0; i < menu.size(); ++i)
-            if (menu[i].label != labels[i]) throw std::runtime_error("quick menu label");
-        if (menu[1].action != Action::ToggleCompact || menu[1].checked != compact || menu.back().action != Action::Quit)
-            throw std::runtime_error("quick menu state");
+            if (i != 3 && (!menu[i].label || menu[i].label != labels[i])) throw std::runtime_error("quick menu label");
+        const auto popup = makeMacPopupMenuLayout(menu, false, 0);
+        for (auto mark : {Mark::Refresh, Mark::Gear, Mark::Close, compact ? Mark::Expand : Mark::Collapse})
+            if (std::none_of(popup.items.begin(), popup.items.end(), [&](const Item& item) { return item.mark == mark; }))
+                throw std::runtime_error("quick menu missing vector icon");
+        const auto& hover = popup.items.front();
+        if (hover.mark != Mark::Box || hover.radius <= 0 || !hover.rect.contains(40, 20) ||
+            std::any_of(popup.items.begin(), popup.items.end(), [](const Item& i) {
+                return i.text == L"✓" && i.ink == Ink::Accent;
+            }) != compact) throw std::runtime_error("quick menu hover or checkmark");
         const auto tip = makeMacTooltipLayout(L"Codex · Pro\nfixture@example.test\n5h · 90%", false, 800, 600);
         const CGRect owner = CGRectMake(-180, 540, 156, 40), screen = CGRectMake(-800, 0, 800, 600);
         const CGRect placed{macTooltipOrigin(owner, screen, {tip.width, tip.height}, compact), {tip.width, tip.height}};

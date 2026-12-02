@@ -1,9 +1,10 @@
 #include "ui/Layout.h"
-#include "TextFitTests.h"
 #ifdef _WIN32
 #include "Preview.h"
 #include <wincodec.h>
 #include <wrl/client.h>
+#elif defined(__APPLE__)
+#include "mac/RendererMac.h"
 #endif
 #include <algorithm>
 #include <array>
@@ -143,20 +144,20 @@ void renderedInkContrast(bool light) {
     require(idlePixels == pixels(), "hover leaves every rendered card pixel unchanged at 125% scaling");
 }
 #endif
-} // namespace
-
-void requireLayoutTextFit(const std::function<float(const Item&)>& measureWidth) {
+template<class Measure>
+void requireLayoutTextFit(Measure measureWidth) {
     AppConfig cfg;
     View view;
     view.now = 1000;
+    std::string overflow;
     const auto checkedLayout = [&] {
         auto layout = makeLayout(cfg, view);
         for (const auto& item : layout.items) {
             if (item.mark != Mark::Text || item.text.empty()) continue;
             const float width = measureWidth(item);
             if (!(width > 0 && width <= item.rect.w)) {
-                throw std::runtime_error(wideToUtf8(item.text) + " measured " + std::to_string(width) +
-                                         " DIP in a " + std::to_string(item.rect.w) + " DIP box");
+                overflow += wideToUtf8(item.text) + " measured " + std::to_string(width) +
+                            " DIP in a " + std::to_string(item.rect.w) + " DIP box\n";
             }
         }
         return layout;
@@ -226,12 +227,16 @@ void requireLayoutTextFit(const std::function<float(const Item&)>& measureWidth)
         view.cliUpdateStatus = status;
         textItem(checkedLayout(), label);
     }
+    if (!overflow.empty()) throw std::runtime_error(overflow);
 }
+} // namespace
 
 void radialLayoutTests() {
 #ifdef _WIN32
     Renderer renderer;
     requireLayoutTextFit([&](const Item& item) { return renderer.measureText(item).width; });
+#elif defined(__APPLE__)
+    requireLayoutTextFit(macTextWidth);
 #endif
     const int64_t now = 1000;
     AppConfig cfg;

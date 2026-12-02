@@ -168,7 +168,7 @@ struct GadgetBuilder : Builder {
                     status = L"Quota unavailable";
                 else
                     status = L"Loading…";
-                text({52, y, 93, 38}, status, 11, Ink::SecondaryText);
+                text({52, y, 99, 38}, status, 11, Ink::SecondaryText);
             }
             y += 38;
             if (ag) {
@@ -195,7 +195,7 @@ struct GadgetBuilder : Builder {
             region({0, hitTop, out.width, hitBottom - hitTop}, Action::Detail, {}, static_cast<int>(i));
         }
         if (cfg.rows.empty()) {
-            text({11, y, 134, 28}, L"Add an account in Settings", 11, Ink::SecondaryText);
+            text({6, y, out.width - 12, 28}, L"Add an account in Settings", 11, Ink::SecondaryText, false, Align::Center);
             y += 28;
         }
         vertical(firstRow - 4, y + 12, v);

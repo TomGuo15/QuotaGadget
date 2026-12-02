@@ -1,7 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CALayer.h>
 #import "MacApp.h"
-#include "../../tests/TextFitTests.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -323,7 +322,6 @@ void checkWidgetStartup() {
 }
 void macPresentationTests() {
     testMacRenderer();
-    requireLayoutTextFit(macTextWidth);
     const AppConfig config;
     const auto settings = makeSettingsLayout(config, {});
     if (std::any_of(settings.items.begin(), settings.items.end(), [](const Item& i) { return i.text == L"Close"; }))

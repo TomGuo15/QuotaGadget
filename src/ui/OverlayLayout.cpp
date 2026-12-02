@@ -6,60 +6,48 @@ namespace qg {
 
 Layout buildPopupMenuLayout(std::span<const MenuItem> items, bool light, float scale, int active,
                             TextMeasureFn measure, void* context) {
-    constexpr float padding = 5, rowHeight = 30, labelLeft = 31, labelRight = 32;
+    constexpr float padding = 5, rowHeight = 28, labelLeft = 30, labelRight = 14;
+    constexpr float headerLeft = padding + 8, headerRowHeight = 21;
     Builder menu(light);
     // Reserve the first item for selection so changing it leaves the rest of the layout intact.
     menu.box({}, light ? Ink::Tonal : Ink::Elevated, 7);
-    menu.out.cornerRadius = 12;
-    menu.out.width = 164;
+    menu.out.glassInk = Ink::MenuGlass;
+    menu.out.cornerRadius = 11;
+    menu.out.width = 148;
     float y = padding;
     for (int i = 0; i < static_cast<int>(items.size()); ++i) {
         const auto& item = items[i];
         if (item.label.empty()) {
             menu.region({}, Action::Surface);
-            menu.box({padding + 8, std::floor((y + 4) * scale) / scale, 0, 1 / scale}, Ink::Divider);
+            menu.box({headerLeft, std::floor((y + 4) * scale) / scale, 0, 1 / scale}, Ink::Divider);
             y += 9;
             continue;
         }
-        menu.region({padding, y, 0, rowHeight}, item.action, {}, item.action == Action::Surface ? -1 : i);
-        const Rect icon{padding + 7, y, 12, rowHeight};
-        switch (item.action) {
-        case Action::Refresh:
-            menu.add(Mark::Refresh, icon, Ink::Secondary);
-            break;
-        case Action::ToggleCompact:
-            menu.add(item.checked || item.label == L"Expand" ? Mark::Expand : Mark::Collapse, icon, Ink::Secondary);
-            break;
-        case Action::Settings:
-            menu.add(Mark::Gear, icon, Ink::Secondary);
-            break;
-        case Action::Quit:
-            menu.add(Mark::Close, icon).rgb = light ? 0xdc2626 : 0xfca5a5;
-            break;
-        default: break;
-        }
+        const bool header = item.icon == Mark::Box && item.action == Action::Surface;
+        const float height = header ? headerRowHeight : rowHeight;
+        const float left = header ? headerLeft : labelLeft;
+        menu.region({padding, y, 0, height}, item.action, {}, item.action == Action::Surface ? -1 : i);
         const bool accent = item.action == Action::UseReset || item.action == Action::ConfirmReset;
-        auto& label = menu.text({labelLeft, y, 0, rowHeight}, item.label, 16,
-                                accent ? Ink::Accent : item.action == Action::Surface ? Ink::SecondaryText : Ink::Primary);
-        if (accent && light) label.rgb = 0x2563eb;
-        if (item.destructive) label.rgb = light ? 0xdc2626 : 0xfca5a5;
-        const auto width = measure(label, 65536, context).width;
-        menu.out.width = std::max(menu.out.width, std::ceil(width) + labelLeft + labelRight);
-        if (item.checked) {
-            auto& check = menu.text({0, y, 16, rowHeight}, L"✓", 16, Ink::Accent, true, Align::Center);
-            if (light) check.rgb = 0x2563eb;
-        }
-        y += rowHeight;
+        std::optional<uint32_t> rgb;
+        if (item.destructive) rgb = light ? 0xdc2626 : 0xfca5a5;
+        else if (accent && light) rgb = 0x2563eb;
+        if (item.icon != Mark::Box)
+            menu.add(item.icon, {padding + 7, y, 12, height}, accent ? Ink::Accent : Ink::Secondary).rgb = rgb;
+        const bool title = header && i == 0;
+        const Ink labelInk = accent ? Ink::Accent : (item.action == Action::Surface && !title ? Ink::SecondaryText : Ink::Primary);
+        auto& label = menu.text({left, y, 0, height}, item.label, header ? 12.0f : 13.5f, labelInk, title);
+        label.rgb = rgb;
+        const float width = std::ceil(measure(label, 65536, context).width);
+        menu.out.width = std::max(menu.out.width, left + width + (header ? headerLeft : labelRight));
+        y += height;
     }
     menu.out.width = std::min(menu.out.width, 440.0f);
     menu.out.height = y + padding;
     for (auto& region : menu.out.regions) region.rect.w = menu.out.width - 2 * padding;
     for (auto& item : menu.out.items) {
         if (item.mark == Mark::Text) {
-            if (item.align == Align::Center)
-                item.rect.x = menu.out.width - 28;
-            else
-                item.rect.w = menu.out.width - labelLeft - labelRight;
+            const float right = item.rect.x == headerLeft ? headerLeft : labelRight;
+            item.rect.w = menu.out.width - item.rect.x - right;
         } else if (item.ink == Ink::Divider) {
             item.rect.w = menu.out.width - 2 * item.rect.x;
         }

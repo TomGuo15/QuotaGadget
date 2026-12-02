@@ -104,7 +104,9 @@ void GadgetWindow::widgetMenu(POINT point) {
     ScreenToClient(hwnd, &client);
     const auto* row = model.selectResetRow(layout.hit(dips(client.x), dips(client.y)));
     const bool busy = model.view.resetting || (row && jobs.mergeRefresh(row->account, false));
-    menu.show(hwnd, point, false, model.view.light, buildWidgetContextMenu(model.config.compact, row, busy));
+    std::optional<RECT> compactCard;
+    if (model.config.compact && !GetWindowRect(hwnd, &compactCard.emplace())) return;
+    menu.show(hwnd, point, false, model.view.light, buildWidgetContextMenu(model.config.compact, row, busy), compactCard);
 }
 
 } // namespace qg

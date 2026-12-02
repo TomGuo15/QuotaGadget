@@ -154,6 +154,11 @@ void drawGlyph(CGContextRef context, const Item& item) {
         CGContextMoveToPoint(context, -3, 3);
         CGContextAddLineToPoint(context, 3, -3);
         break;
+    case Mark::Check:
+        CGContextMoveToPoint(context, -4.2, .3);
+        CGContextAddLineToPoint(context, -1.3, 3.2);
+        CGContextAddLineToPoint(context, 4.4, -3.0);
+        break;
     case Mark::Collapse:
     case Mark::Expand: {
         const CGFloat rise = item.mark == Mark::Collapse ? 2.4 : -2.4;
@@ -167,10 +172,24 @@ void drawGlyph(CGContextRef context, const Item& item) {
             for (auto y : {-4, 0, 4}) CGContextFillEllipseInRect(context, CGRectMake(x - 1, y - 1, 2, 2));
         return;
     case Mark::Refresh:
+    case Mark::Reset:
+        if (item.mark == Mark::Reset) CGContextScaleCTM(context, -1, 1);
         CGContextAddArc(context, 0, 0, 5.4, .55, 2 * std::numbers::pi - .52, false);
         CGContextMoveToPoint(context, 4.9, -5.9);
         CGContextAddLineToPoint(context, 4.9, -2.1);
         CGContextAddLineToPoint(context, 1.1, -2.1);
+        break;
+    case Mark::Show:
+    case Mark::Hide:
+        CGContextFillEllipseInRect(context, CGRectMake(-1.5, -1.5, 3, 3));
+        CGContextMoveToPoint(context, -5.6, 0);
+        CGContextAddQuadCurveToPoint(context, 0, -6.6, 5.6, 0);
+        CGContextAddQuadCurveToPoint(context, 0, 6.6, -5.6, 0);
+        CGContextClosePath(context);
+        if (item.mark == Mark::Hide) {
+            CGContextMoveToPoint(context, -4.6, 4.2);
+            CGContextAddLineToPoint(context, 4.6, -4.2);
+        }
         break;
     case Mark::Gear:
         for (int i = 0; i < 32; ++i) {
@@ -243,7 +262,7 @@ CGPoint macTooltipOrigin(CGRect owner, CGRect visibleFrame, CGSize tooltip, bool
 void drawLayout(CGContextRef context, const Layout& layout) {
     CGContextSaveGState(context);
     if (layout.glass) {
-        ink(context, Ink::Glass, layout.light);
+        ink(context, layout.glassInk, layout.light);
         fillRounded(context, CGRectMake(0, 0, layout.width, layout.height), layout.cornerRadius);
     }
     for (const auto& item : layout.items) {

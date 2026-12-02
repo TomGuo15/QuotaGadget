@@ -377,12 +377,12 @@ std::wstring formatTraySummary(const std::vector<AccountRow>& rows, size_t maxCh
 }
 
 MenuItems buildTrayContextMenu(bool visible, bool compact) {
-    return {{Action::Refresh, L"Refresh"},
-             {Action::ToggleCompact, L"Compact", compact},
-             {Action::Settings, L"Settings"},
-             {Action::Surface, {}},
-             {visible ? Action::Hide : Action::Show, visible ? L"Hide" : L"Show"},
-             {Action::Quit, L"Quit", false, true}};
+    return {{Action::Refresh, L"Refresh", Mark::Refresh},
+            {Action::ToggleCompact, compact ? L"Expand" : L"Compact", compact ? Mark::Expand : Mark::Collapse},
+            {Action::Settings, L"Settings", Mark::Gear},
+            {Action::Surface, {}},
+            {visible ? Action::Hide : Action::Show, visible ? L"Hide" : L"Show", visible ? Mark::Hide : Mark::Show},
+            {Action::Quit, L"Quit", Mark::Close, true}};
 }
 
 bool canUseSavedReset(const AccountRow& row) {
@@ -391,19 +391,18 @@ bool canUseSavedReset(const AccountRow& row) {
 }
 
 MenuItems buildWidgetContextMenu(bool compact, const AccountRow* row, bool busy) {
+    auto items = buildTrayContextMenu(true, compact);
     if (!row || row->account.provider != ProviderKind::Codex || row->quota.savedResets <= 0)
-        return buildTrayContextMenu(true, compact);
+        return items;
     const bool enabled = !busy && canUseSavedReset(*row);
     const auto count = std::to_wstring(row->quota.savedResets);
     const bool available = row->quota.error.empty() && !row->quota.windows.empty();
     const auto* disabledLabel = busy ? L"Refreshing…" : (available ? L"At 100%" : L"Unavailable");
-    return {{enabled ? Action::UseReset : Action::Surface,
-             enabled ? L"↺  Use Reset (" + count + L")"
-                     : std::wstring(L"↺  ") + disabledLabel + L" (" + count + L" saved)"},
-            {Action::Surface, {}}, {Action::Hide, L"Hide"},
-            {Action::ToggleCompact, compact ? L"Expand" : L"Compact"},
-            {Action::Refresh, L"Refresh"}, {Action::Settings, L"Settings"},
-            {Action::Surface, {}}, {Action::Quit, L"Quit", false, true}};
+    items.insert(items.begin(), {{enabled ? Action::UseReset : Action::Surface,
+                                  enabled ? L"Use Reset (" + count + L")"
+                                          : std::wstring(disabledLabel) + L" (" + count + L" saved)", Mark::Reset},
+                                 {Action::Surface, {}}});
+    return items;
 }
 
 MenuItems buildResetConfirmation(const AccountRow& row) {
@@ -416,7 +415,8 @@ MenuItems buildResetConfirmation(const AccountRow& row) {
                        ? L"Reset quota to 100%? (" + std::to_wstring(quota.savedResets) + L" saved)"
                        : L"Reset to 100%? · exp. " + dateText(localTime(*expiry));
     return {{Action::Surface, std::move(account)}, {Action::Surface, std::move(summary)},
-            {Action::ConfirmReset, L"✓  Confirm Reset"}, {Action::CancelReset, L"✕  Cancel"}};
+            {Action::Surface, {}}, {Action::ConfirmReset, L"Confirm Reset", Mark::Check},
+            {Action::CancelReset, L"Cancel", Mark::Close}};
 }
 
 Layout makeLayout(const AppConfig& config, const View& view) {

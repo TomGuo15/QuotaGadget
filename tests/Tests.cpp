@@ -36,7 +36,7 @@ void installPathTests();
 void coreContracts();
 void appModelTests();
 void typedWorker();
-void widgetMenuAndTooltips();
+void accountTooltipTests();
 void popupMenuLayout();
 void popupMenuNavigation();
 namespace {
@@ -391,7 +391,7 @@ int runAll() {
                           {"verified app replacement", appUpdateTests},
                           {"portable core contracts", qg::test::coreContracts},
                           {"shared application model", appModelTests},
-                          {"widget context menu and account tooltips", qg::test::widgetMenuAndTooltips},
+                          {"account tooltips", qg::test::accountTooltipTests},
 #ifdef _WIN32
                           {"typed worker execution and cancellation", qg::test::typedWorker},
                           {"popup menu model and layout", popupMenuLayout},

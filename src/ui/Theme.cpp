@@ -28,6 +28,7 @@ ColorF paletteColor(Ink ink, bool light) {
     // Dark and light swatches in Ink order. Secondary text has more contrast on light glass.
     static constexpr ColorF palette[][2] = {
         {{0x16181e, .86f}, {0xfafbfe, .88f}},  // Glass
+        {{0x181a20, .96f}, {0xfbfcfe, .97f}},  // MenuGlass
         {{0xf3f5f8},       {0x14171f}},        // Primary
         {{0xffffff, .52f}, {0x0f172a, .54f}},  // Secondary
         {{0xffffff, .52f}, {0x0f172a, .69f}},  // SecondaryText

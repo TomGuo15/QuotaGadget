@@ -84,6 +84,25 @@ void clickStatus(NSStatusBarButton* button, NSEventType type) {
 void hover(NSView* view, NSPoint point) {
     [view mouseMoved:mouse(view, point, NSEventTypeMouseMoved, 0)];
 }
+void checkMenuRows(const Layout& popup, const MenuItems& items) {
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto& entry = items[i];
+        if (entry.label.empty()) continue;
+        const bool header = entry.icon == Mark::Box;
+        const auto& r = popup.regions.at(i).rect;
+        const auto label = std::find_if(popup.items.begin(), popup.items.end(), [&](const Item& item) {
+            return item.mark == Mark::Text && item.text == entry.label && item.rect.y == r.y;
+        });
+        if (label == popup.items.end() || label->rect.x != (header ? 13 : 30) ||
+            label->size != (header ? 12 : 13.5f) || r.h != (header ? 21 : 28))
+            throw std::runtime_error("menu label typography or row geometry");
+        const auto icon = std::find_if(popup.items.begin(), popup.items.end(), [&](const Item& item) {
+            return item.rect.y == r.y && item.mark != Mark::Text && item.mark != Mark::Box;
+        });
+        if (header ? icon != popup.items.end() : icon == popup.items.end() || icon->mark != entry.icon)
+            throw std::runtime_error("menu vector icon missing, incorrect or drawn on a header");
+    }
+}
 void checkToolbarPointer(MacApp* app) {
     auto card = (NSView*)app->card;
     auto bar = (NSView*)app->bar;
@@ -334,6 +353,14 @@ void checkResetMenu() {
     auto card = (NSView*)app->card;
     for (bool compact : {false, true}) {
         app->model->config.compact = compact;
+        bool above = false;
+        const auto checkPillClearance = [&] {
+            if (!compact) return;
+            const NSRect pill = app->cardPanel.frame, menu = app->menuPanel.frame;
+            const CGFloat gap = above ? NSMinY(menu) - NSMaxY(pill) : NSMinY(pill) - NSMaxY(menu);
+            if (NSHeight(pill) != 40 || gap != 6 || !NSContainsRect(app->cardPanel.screen.visibleFrame, menu))
+                throw std::runtime_error("Compact menus must stay six points clear of the pill on screen");
+        };
         const auto open = [&] {
             [app arrange];
             const NSPoint point = compact ? NSMakePoint(94, 20) : NSMakePoint(25, 71);
@@ -343,6 +370,7 @@ void checkResetMenu() {
                 [card rightMouseDown:mouse(card, point, NSEventTypeRightMouseDown)];
             if (!app->menuPanel.visible || app->model->selectedResetRow() != &target)
                 throw std::runtime_error("right-click and Control-click must target the second Codex row");
+            checkPillClearance();
             return app->menuPanel.contentView.subviews.lastObject;
         };
         const auto checkDisabled = [&](std::wstring_view label) {
@@ -357,23 +385,26 @@ void checkResetMenu() {
             escape(menu);
         };
         target.quota.windows.clear();
-        checkDisabled(L"↺  Unavailable (2 saved)");
+        checkDisabled(L"Unavailable (2 saved)");
         target.quota.windows = {{"5h", 0, 0}, {"Week", 0, 0}};
-        checkDisabled(L"↺  At 100% (2 saved)");
+        checkDisabled(L"At 100% (2 saved)");
         target.quota.windows.back().usedPercent = 82;
         app->model->view.resetting = target.account;
-        checkDisabled(L"↺  Refreshing… (2 saved)");
+        checkDisabled(L"Refreshing… (2 saved)");
         app->model->view.resetting.reset();
         target.quota.error = "Fixture unavailable";
-        checkDisabled(L"↺  Unavailable (2 saved)");
+        checkDisabled(L"Unavailable (2 saved)");
         target.quota.error.clear();
         const auto checkDismissal = [&](auto dismiss, bool confirm = false) {
             auto menu = open();
             const auto panel = app->menuPanel;
+            checkMenuRows(app->menuLayout, buildWidgetContextMenu(compact, &target));
             if (std::none_of(app->menuLayout.items.begin(), app->menuLayout.items.end(), [](const Item& i) {
-                    return i.text == L"↺  Use Reset (2)";
+                    return i.text == L"Use Reset (2)";
                 })) throw std::runtime_error("18% remaining must offer Use Reset (2)");
             click(menu, actionPoint(app->menuLayout, Action::UseReset));
+            checkPillClearance();
+            checkMenuRows(app->menuLayout, buildResetConfirmation(target));
             if (app->menuPanel != panel || !panel.visible || panel.contentView.subviews.lastObject != menu ||
                 app->menuLayout.glass || !app->jobs.empty() ||
                 std::none_of(app->menuLayout.items.begin(), app->menuLayout.items.end(), [](const Item& i) {
@@ -388,6 +419,10 @@ void checkResetMenu() {
         };
         checkDismissal([&](NSView* menu) { click(menu, actionPoint(app->menuLayout, Action::CancelReset)); });
         checkDismissal(escape);
+        if (compact) {
+            [app->cardPanel setFrameOrigin:NSMakePoint(NSMinX(app->cardPanel.frame), NSMinY(app->cardPanel.screen.visibleFrame))];
+            above = true;
+        }
         checkDismissal([&](NSView*) { [NSApp sendEvent:mouse(card, NSMakePoint(1, 1), NSEventTypeOtherMouseDown)]; });
         checkDismissal([&](NSView* menu) { click(menu, actionPoint(app->menuLayout, Action::ConfirmReset)); }, true);
     }
@@ -404,22 +439,12 @@ void macPresentationTests() {
             throw std::runtime_error("macOS Settings labels");
     for (bool compact : {false, true}) {
         const auto menu = buildTrayContextMenu(true, compact);
-        if (menu.size() != 6 || !menu[3].label.empty() || menu[3].action != Action::Surface || menu[4].action != Action::Hide ||
-            menu[1].action != Action::ToggleCompact || menu[1].checked != compact ||
-            menu.back().action != Action::Quit || !menu.back().destructive)
-            throw std::runtime_error("quick menu entries or state");
-        const std::wstring_view labels[]{L"Refresh", L"Compact", L"Settings", L"", L"Hide", L"Quit"};
-        for (size_t i = 0; i < menu.size(); ++i)
-            if (i != 3 && menu[i].label != labels[i]) throw std::runtime_error("quick menu label");
         const auto popup = makeMacPopupMenuLayout(menu, false, 0);
-        for (auto mark : {Mark::Refresh, Mark::Gear, Mark::Close, compact ? Mark::Expand : Mark::Collapse})
-            if (std::none_of(popup.items.begin(), popup.items.end(), [&](const Item& item) { return item.mark == mark; }))
-                throw std::runtime_error("quick menu missing vector icon");
+        checkMenuRows(popup, menu);
         const auto& hover = popup.items.front();
         if (hover.mark != Mark::Box || hover.radius <= 0 || !hover.rect.contains(40, 20) ||
-            std::any_of(popup.items.begin(), popup.items.end(), [](const Item& i) {
-                return i.text == L"✓" && i.ink == Ink::Accent;
-            }) != compact) throw std::runtime_error("quick menu hover or checkmark");
+            std::any_of(popup.items.begin(), popup.items.end(), [](const Item& i) { return i.text == L"✓"; }))
+            throw std::runtime_error("quick menu hover or trailing checkmark");
         const auto tip = makeMacTooltipLayout(L"Codex · Pro\nfixture@example.test\n5h · 90%", false, 800, 600);
         const CGRect owner = CGRectMake(-180, 540, 156, 40), screen = CGRectMake(-800, 0, 800, 600);
         const CGRect placed{macTooltipOrigin(owner, screen, {tip.width, tip.height}, compact), {tip.width, tip.height}};

@@ -37,6 +37,15 @@ void hideChild(NSPanel* p) {
     [p.parentWindow removeChildWindow:p];
     [p orderOut:nil];
 }
+NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* compactCard) {
+    CGFloat y = anchor.y - menu.height;
+    if (compactCard) {
+        y = NSMinY(compactCard.frame) - 6 - menu.height;
+        if (y < NSMinY(work)) y = NSMaxY(compactCard.frame) + 6;
+    }
+    return NSMakePoint(std::clamp(anchor.x, NSMinX(work), std::max(NSMinX(work), NSMaxX(work) - menu.width)),
+                       std::clamp(y, NSMinY(work), std::max(NSMinY(work), NSMaxY(work) - menu.height)));
+}
 }
 
 @interface DrawingView : NSView {
@@ -513,9 +522,7 @@ void hideChild(NSPanel* p) {
     menuPanel.appearance = [NSAppearance appearanceNamed:menuLayout.light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
     menuPanel.level = NSPopUpMenuWindowLevel;
     menuPanel.acceptsMouseMovedEvents = YES;
-    const CGFloat x = std::clamp(anchor.x, NSMinX(work), std::max(NSMinX(work), NSMaxX(work) - menuLayout.width));
-    const CGFloat y = std::clamp(anchor.y - menuLayout.height, NSMinY(work), std::max(NSMinY(work), NSMaxY(work) - menuLayout.height));
-    [menuPanel setFrameOrigin:NSMakePoint(x, y)];
+    [menuPanel setFrameOrigin:menuOrigin(anchor, work, menuLayout, !fromStatusItem && model->config.compact ? cardPanel : nil)];
     if (!fromStatusItem) [cardPanel addChildWindow:menuPanel ordered:NSWindowAbove];
     [menuPanel makeKeyAndOrderFront:nil];
     [menuPanel makeFirstResponder:view];
@@ -549,9 +556,9 @@ void hideChild(NSPanel* p) {
         menuLayout = makeMacPopupMenuLayout(buildResetConfirmation(*row), model->view.light);
         menuLayout.glass = false;
         const NSRect old = menuPanel.frame, work = menuPanel.screen.visibleFrame;
-        const CGFloat x = std::max(NSMinX(work), std::min(NSMinX(old), NSMaxX(work) - menuLayout.width));
-        const CGFloat y = std::max(NSMinY(work), NSMaxY(old) - menuLayout.height);
-        [menuPanel setFrame:NSMakeRect(x, y, menuLayout.width, menuLayout.height) display:NO];
+        const auto origin = menuOrigin(NSMakePoint(NSMinX(old), NSMaxY(old)), work, menuLayout,
+                                       model->config.compact ? menuPanel.parentWindow : nil);
+        [menuPanel setFrame:{origin, {menuLayout.width, menuLayout.height}} display:NO];
         auto content = menuPanel.contentView.subviews.lastObject;
         content.frame = menuPanel.contentView.bounds;
         content.needsDisplay = YES;

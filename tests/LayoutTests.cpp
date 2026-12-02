@@ -3,6 +3,7 @@
 #include "ui/HoverBarWindow.h"
 #endif
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace qg::test {
@@ -17,6 +18,90 @@ bool hasAction(const Layout& l, Action a) {
 
 bool sameBounds(Rect a, Rect b) {
     return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+}
+
+void contextMenuTests() {
+    AccountRow row{{ProviderKind::Codex, {}}, {}};
+    row.quota.windows = {{"Week", 25, 0}};
+    row.quota.savedResets = 2;
+    row.quota.email = "long-confirmation-header@example.test";
+    for (bool compact : {false, true}) {
+        const auto tray = buildTrayContextMenu(true, compact);
+        const MenuItems expected{{Action::Refresh, L"Refresh", Mark::Refresh},
+                                 {Action::ToggleCompact, compact ? L"Expand" : L"Compact",
+                                  compact ? Mark::Expand : Mark::Collapse},
+                                 {Action::Settings, L"Settings", Mark::Gear}, {Action::Surface, {}},
+                                 {Action::Hide, L"Hide", Mark::Hide}, {Action::Quit, L"Quit", Mark::Close, true}};
+        const auto sameItem = [](const MenuItem& a, const MenuItem& b) {
+            return a.action == b.action && a.label == b.label && a.icon == b.icon && a.destructive == b.destructive;
+        };
+        require(std::ranges::equal(tray, expected, sameItem), "visible tray offers the next layout and Hide in base order");
+        auto hidden = buildTrayContextMenu(false, compact);
+        require(hidden.at(4).action == Action::Show && hidden[4].label == L"Show" && hidden[4].icon == Mark::Show,
+                "hidden tray offers Show with an open eye");
+        hidden[4] = tray[4];
+        require(std::ranges::equal(tray, hidden, sameItem), "visibility changes only the Show/Hide entry");
+        for (auto provider : {ProviderKind::Codex, ProviderKind::Claude, ProviderKind::Antigravity}) {
+            auto account = row;
+            account.account.provider = provider;
+            const auto widget = buildWidgetContextMenu(compact, &account);
+            const bool reset = provider == ProviderKind::Codex;
+            require(widget.size() == tray.size() + (reset ? 2 : 0) &&
+                        std::equal(tray.begin(), tray.end(), widget.begin() + (reset ? 2 : 0), sameItem),
+                    "all account menus keep the tray labels, actions, icons and order");
+            if (reset)
+                require(widget[0].label == L"Use Reset (2)" && widget[0].icon == Mark::Reset &&
+                            widget[0].action == Action::UseReset && sameItem(widget[1], expected[3]),
+                        "an available Codex reset precedes a divider and the base menu");
+        }
+    }
+
+    // Fixed advances make the header margin and its measured width observable on either backend.
+    const auto measure = [](const Item& item, float, void*) -> TextExtent {
+        return {static_cast<float>(item.text.size()) * 6.5f, item.size};
+    };
+    const auto model = buildResetConfirmation(row);
+    require(model.size() == 5 && model[0].icon == Mark::Box && model[1].icon == Mark::Box &&
+                model[2].label.empty() && model[2].icon == Mark::Box &&
+                model[3].action == Action::ConfirmReset && model[3].icon == Mark::Check && model[3].label == L"Confirm Reset" &&
+                model[4].action == Action::CancelReset && model[4].icon == Mark::Close && model[4].label == L"Cancel",
+            "confirmation uses two plain headers, a divider, a check and a close icon");
+    for (bool light : {false, true}) {
+        const auto layout = buildPopupMenuLayout(model, light, 1, -1, measure, nullptr);
+        const auto& title = layout.items.at(1);
+        const auto& summary = layout.items.at(2);
+        const auto& divider = layout.items.at(3);
+        require(layout.items.size() == 8 && layout.height == 117 && title.mark == Mark::Text && summary.mark == Mark::Text &&
+                    title.bold && !summary.bold && title.ink == Ink::Primary && summary.ink == Ink::SecondaryText &&
+                    title.size == 12 && summary.size == 12 && title.rect.x == 13 && summary.rect.x == 13 &&
+                    title.rect.h == 21 && summary.rect.h == 21 && title.rect.w == layout.width - 26 &&
+                    layout.width == std::ceil(measure(title, 0, nullptr).width) + 26 && divider.ink == Ink::Divider &&
+                    layout.hit(20, 19).action == Action::Surface && layout.hit(20, 37).action == Action::Surface,
+                "confirmation headers use the full width and absorb clicks over the original reset row");
+        const auto glass = paletteColor(layout.glassInk, light);
+        const ColorF expectedGlass(light ? 0xfbfcfe : 0x181a20, light ? .97f : .96f);
+        require(layout.glass && glass.r == expectedGlass.r && glass.g == expectedGlass.g &&
+                    glass.b == expectedGlass.b && glass.a == expectedGlass.a,
+                "menus use a near-opaque themed glass background");
+        const auto& check = layout.items.at(4);
+        const auto& confirm = layout.items.at(5);
+        const auto& close = layout.items.at(6);
+        const auto& cancel = layout.items.at(7);
+        require(check.mark == Mark::Check && check.ink == Ink::Accent && confirm.ink == Ink::Accent &&
+                    check.rgb == confirm.rgb && check.rgb == (light ? std::optional<uint32_t>{0x2563eb} : std::nullopt) &&
+                    close.mark == Mark::Close && close.ink == Ink::Secondary && cancel.ink == Ink::Primary &&
+                    !close.rgb && !cancel.rgb && layout.hit(20, 70).action == Action::ConfirmReset,
+                "confirmation actions have a blue check and a neutral cancel glyph below the divider");
+        for (bool busy : {false, true}) {
+            const auto reset = buildPopupMenuLayout(buildWidgetContextMenu(false, &row, busy), light, 1, -1, measure, nullptr);
+            const auto& glyph = reset.items.at(1);
+            const auto& label = reset.items.at(2);
+            require(glyph.mark == Mark::Reset && glyph.ink == (busy ? Ink::Secondary : Ink::Accent) &&
+                        label.ink == (busy ? Ink::SecondaryText : Ink::Accent) && glyph.rgb == label.rgb &&
+                        glyph.rgb == (busy ? std::nullopt : check.rgb) && label.size == 13.5f && label.rect.h == 28,
+                    "reset icon and text show availability in both themes");
+        }
+    }
 }
 
 void savedResetBadgeTests() {
@@ -277,6 +362,7 @@ void layoutTests() {
             "saved reset history and exact local times are present");
     require(tip.find(L"Cached quota") != tip.npos, "stale data is identified in the account tooltip");
     savedResetBadgeTests();
+    contextMenuTests();
     hoverBarLayoutTests();
     retryColorTests();
 }

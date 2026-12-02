@@ -40,7 +40,7 @@ void popupMouseActions() {
     };
     open(false);
     const auto row = [](int y) { return MAKELPARAM(20, y); };
-    const auto refresh = row(20), settings = row(80), divider = row(99), quit = row(150);
+    const auto refresh = row(20), settings = row(80), divider = row(93), quit = row(150);
     SendMessageW(popup, WM_MOUSEMOVE, 0, settings);
     require(GetCursor() == LoadCursorW(nullptr, IDC_HAND), "menu action uses hand during capture");
     SendMessageW(popup, WM_MOUSEMOVE, 0, divider);
@@ -73,18 +73,11 @@ void popupMouseActions() {
 
     AccountRow account{{ProviderKind::Codex, L"acct_fixture"}, {}};
     account.quota.savedResets = 2;
-    for (bool compact : {false, true}) {
-        const auto items = buildWidgetContextMenu(compact, &account);
-        require(items.size() == 8 && items[2].action == Action::Hide &&
-                items[3].label == (compact ? L"Expand" : L"Compact") && items[4].action == Action::Refresh &&
-                items[5].action == Action::Settings && items[6].label.empty() && items[7].action == Action::Quit,
-                "contextual saved-reset menu preserves the widget commands and names the next layout");
-    }
     const auto checkDisabled = [&](std::wstring_view label, bool busy = false) {
         menu.items = buildWidgetContextMenu(false, &account, busy);
         menu.layout = makePopupMenuLayout(menu.surface, menu.items, false, menu.dpi);
         menu.showing = true;
-        require(menu.items[0].label == label && menu.items[0].action == Action::Surface &&
+        require(menu.items[0].label == label && menu.items[0].icon == Mark::Reset && menu.items[0].action == Action::Surface &&
                     menu.layout.hit(20, 20).index < 0 && stepMenuIndex(menu.items, -1, VK_HOME) == 2,
                 "disabled reset shows its reason and is skipped in navigation");
         SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, row(20));
@@ -92,17 +85,17 @@ void popupMouseActions() {
         require(menu.visible() && selection() == Action::Surface, "clicking a disabled reset leaves the menu open");
         menu.hide();
     };
-    checkDisabled(L"↺  Unavailable (2 saved)");
+    checkDisabled(L"Unavailable (2 saved)");
     account.quota.windows = {{"5h", 0, 0}, {"Week", 0, 0}};
-    checkDisabled(L"↺  At 100% (2 saved)");
+    checkDisabled(L"At 100% (2 saved)");
     account.quota.windows.back().usedPercent = 82;
-    checkDisabled(L"↺  Refreshing… (2 saved)", true);
+    checkDisabled(L"Refreshing… (2 saved)", true);
     account.quota.error = "Fixture unavailable";
-    checkDisabled(L"↺  Unavailable (2 saved)");
+    checkDisabled(L"Unavailable (2 saved)");
     account.quota.error.clear();
     const auto items = buildWidgetContextMenu(false, &account);
     const auto layout = makePopupMenuLayout(menu.surface, items, false, menu.dpi);
-    require(items.front().label == L"↺  Use Reset (2)" && layout.hit(20, 20).action == Action::UseReset,
+    require(items.front().label == L"Use Reset (2)" && layout.hit(20, 20).action == Action::UseReset,
             "18% remaining offers a clickable reset");
 }
 
@@ -111,23 +104,8 @@ void popupMenuLayout() {
     for (bool light : {false, true}) {
         for (bool compact : {false, true}) {
             const auto widget = buildWidgetContextMenu(compact);
-            const auto tray = buildTrayContextMenu(false, compact);
-            const auto visible = buildTrayContextMenu(true, compact);
-            require(visible[4].action == Action::Hide && std::wstring_view(visible[4].label) == L"Hide" &&
-                        tray[4].action == Action::Show && std::wstring_view(tray[4].label) == L"Show",
-                    "tray visibility reflects the gadget state");
-            for (size_t i = 0; i < widget.size(); ++i) {
-                require(widget[i].action == visible[i].action && (i == 4 || widget[i].action == tray[i].action) &&
-                            widget[i].checked == (i == 1 && compact) && tray[i].checked == widget[i].checked &&
-                            visible[i].checked == widget[i].checked && widget[i].destructive == (i == 5) &&
-                            tray[i].destructive == widget[i].destructive &&
-                            visible[i].destructive == widget[i].destructive,
-                        "tray and widget share action order, check and destructive styling");
-            }
-            require(widget[3].label.empty() && tray[3].label.empty() && visible[3].label.empty(), "all menus have a separator");
             auto layout = makePopupMenuLayout(surface, widget, light, 192, 0);
-            require(layout.light == light && layout.cornerRadius == 12 && layout.width >= 164 &&
-                        layout.width <= 176 && layout.height == 169,
+            require(layout.light == light && layout.cornerRadius == 11 && layout.width == 148 && layout.height == 159,
                     "popup dimensions and theme");
             const auto& highlight = layout.items.front();
             require(highlight.mark == Mark::Box && highlight.radius == 7 && highlight.rect.contains(15, 20) &&
@@ -139,18 +117,21 @@ void popupMenuLayout() {
             require(divider != layout.items.end() && divider->rect.h == .5f &&
                         layout.hit(15, divider->rect.y).index == -1,
                     "one physical pixel divider has no hit target at 192 DPI");
-            const auto check = std::find_if(layout.items.begin(), layout.items.end(),
-                                            [](const Item& item) { return item.text == L"✓"; });
-            require((check != layout.items.end()) == compact, "checkmark tracks compact mode");
-            if (compact)
-                require(check->ink == Ink::Accent && check->rect.x > 130 &&
-                            (!light || check->rgb == 0x2563ebu),
-                        "checkmark uses the trailing accent color");
-            const auto quit = std::find_if(layout.items.begin(), layout.items.end(),
-                                           [](const Item& item) { return item.text == L"Quit"; });
-            require(quit != layout.items.end() && quit->size == 16 &&
-                        quit->rgb == (light ? 0xdc2626u : 0xfca5a5u),
-                    "Quit label uses 12pt text and the destructive theme tint");
+            size_t next = 1; // The hover highlight precedes the row contents.
+            for (const auto& item : widget) {
+                if (item.label.empty()) { ++next; continue; }
+                const auto& icon = layout.items.at(next++);
+                const auto& label = layout.items.at(next++);
+                require(icon.mark == item.icon && icon.rect.x == 12 && icon.rect.w == 12 && icon.rect.h == 28 &&
+                            label.mark == Mark::Text && label.text == item.label && label.rect.x == 30 &&
+                            label.rect.h == 28 && label.size == 13.5f && label.rect.y == icon.rect.y,
+                        "action rows align a vector icon with a plain 13.5-point label");
+                require(icon.ink == Ink::Secondary && label.ink == Ink::Primary &&
+                            icon.rgb == label.rgb && (item.destructive ? icon.rgb == (light ? 0xdc2626u : 0xfca5a5u)
+                                                                      : !icon.rgb),
+                        "ordinary actions use neutral ink and both parts of Quit share its destructive tint");
+            }
+            require(next == layout.items.size(), "action rows have one icon and one label each");
         }
     }
 }

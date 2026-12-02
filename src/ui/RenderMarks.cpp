@@ -19,6 +19,9 @@ void drawGlyph(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1SolidColor
     } else if (e.mark == Mark::Close) {
         line(-3, -3, 3, 3);
         line(-3, 3, 3, -3);
+    } else if (e.mark == Mark::Check) {
+        line(-4.2f, .3f, -1.3f, 3.2f);
+        line(-1.3f, 3.2f, 4.4f, -3.0f);
     } else if (e.mark == Mark::Collapse || e.mark == Mark::Expand) {
         const float rise = e.mark == Mark::Collapse ? 2.4f : -2.4f;
         line(-4, rise, 0, -rise);
@@ -32,7 +35,9 @@ void drawGlyph(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1SolidColor
         check(factory->CreatePathGeometry(&path));
         ComPtr<ID2D1GeometrySink> sink;
         check(path->Open(&sink));
-        if (e.mark == Mark::Refresh) {
+        const bool arrow = e.mark == Mark::Refresh || e.mark == Mark::Reset;
+        const bool eye = e.mark == Mark::Show || e.mark == Mark::Hide;
+        if (arrow) {
             sink->BeginFigure({x + 4.8f, y - 2.7f}, D2D1_FIGURE_BEGIN_HOLLOW);
             sink->AddArc({{x + 4.7f, y + 3.0f},
                           {5.4f, 5.4f},
@@ -40,6 +45,20 @@ void drawGlyph(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1SolidColor
                           D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
                           D2D1_ARC_SIZE_LARGE});
             sink->EndFigure(D2D1_FIGURE_END_OPEN);
+            sink->BeginFigure({x + 4.9f, y - 5.9f}, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddLine({x + 4.9f, y - 2.1f});
+            sink->AddLine({x + 1.1f, y - 2.1f});
+            sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        } else if (eye) {
+            sink->BeginFigure({x - 5.6f, y}, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddQuadraticBezier({{x, y - 6.6f}, {x + 5.6f, y}});
+            sink->AddQuadraticBezier({{x, y + 6.6f}, {x - 5.6f, y}});
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            if (e.mark == Mark::Hide) {
+                sink->BeginFigure({x - 4.6f, y + 4.2f}, D2D1_FIGURE_BEGIN_HOLLOW);
+                sink->AddLine({x + 4.6f, y - 4.2f});
+                sink->EndFigure(D2D1_FIGURE_END_OPEN);
+            }
         } else {
             constexpr float pi = std::numbers::pi_v<float>;
             for (int tooth = 0; tooth < 8; ++tooth) {
@@ -58,14 +77,19 @@ void drawGlyph(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1SolidColor
         check(sink->Close());
         D2D1_MATRIX_3X2_F previous;
         target->GetTransform(&previous);
-        if (e.angle != 0) target->SetTransform(D2D1::Matrix3x2F::Rotation(e.angle, {x, y}) * previous);
-        target->DrawGeometry(path.Get(), brush, 1.3f, stroke);
-        if (e.mark == Mark::Refresh) {
-            line(4.9f, -5.9f, 4.9f, -2.1f);
-            line(4.9f, -2.1f, 1.1f, -2.1f);
-        } else
+        const bool transformed = e.angle != 0 || e.mark == Mark::Reset;
+        if (transformed) {
+            auto transform = D2D1::Matrix3x2F::Rotation(e.angle, {x, y});
+            if (e.mark == Mark::Reset)
+                transform = D2D1::Matrix3x2F::Scale(-1, 1, {x, y}) * transform;
+            target->SetTransform(transform * previous);
+        }
+        target->DrawGeometry(path.Get(), brush, e.mark == Mark::Gear ? 1.3f : 1.4f, stroke);
+        if (eye)
+            target->FillEllipse({{x, y}, 1.5f, 1.5f}, brush);
+        else if (e.mark == Mark::Gear)
             target->DrawEllipse({{x, y}, 2.2f, 2.2f}, brush, 1.4f);
-        if (e.angle != 0) target->SetTransform(previous);
+        if (transformed) target->SetTransform(previous);
     }
 }
 void drawArc(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1SolidColorBrush* brush,

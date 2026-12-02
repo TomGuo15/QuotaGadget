@@ -5,6 +5,7 @@ namespace qg {
 
 enum class Ink {
     Glass,
+    MenuGlass,
     Primary,
     Secondary,
     SecondaryText,

@@ -231,7 +231,7 @@ struct Renderer::State {
         target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         if (layout.glass) {
             brush->SetOpacity(1);
-            brush->SetColor(d2dColor(Ink::Glass, light));
+            brush->SetColor(d2dColor(layout.glassInk, light));
             target->FillRoundedRectangle(rounded({0, 0, layout.width, layout.height}, layout.cornerRadius),
                                          brush.Get());
         }

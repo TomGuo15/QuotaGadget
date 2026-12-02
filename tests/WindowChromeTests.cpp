@@ -155,6 +155,9 @@ void resetMenuFixture(const std::wstring& home, const AccountSpec& account) {
     auto& rows = card.model.config.rows;
     rows = {{{ProviderKind::Codex, defaultProfileDir(ProviderKind::Codex)}, {}}, {account, {}}};
     auto& target = rows.back();
+    MONITORINFO monitor{sizeof(monitor), {}, {}, 0};
+    require(GetMonitorInfoW(MonitorFromWindow(popup.hwnd, MONITOR_DEFAULTTONEAREST), &monitor) != FALSE,
+            "query monitor work area for the Compact popup");
     const auto calls = joinPath(account.profileDir, L"reset-calls");
     writeFileAtomic(joinPath(account.profileDir, L"reset-reply"), R"({"id":2,"result":{"outcome":"reset"}})");
     const auto menuClick = [&](Action action) {
@@ -177,16 +180,43 @@ void resetMenuFixture(const std::wstring& home, const AccountSpec& account) {
         card.layout = makeLayout(card.model.config, card.model.view);
         const auto rowPoint = compact ? MAKELPARAM(card.pixels(94), card.pixels(20))
                                       : MAKELPARAM(card.pixels(25), card.pixels(71));
+        bool above = false;
+        const auto checkClearance = [&] {
+            if (!compact) return;
+            RECT frame{}, pill{};
+            require(GetWindowRect(resetPopup, &frame) && GetWindowRect(popup.hwnd, &pill),
+                    "read the native Compact popup and pill frames");
+            require(pill.bottom - pill.top == 40 && (above ? pill.top - frame.bottom : frame.top - pill.bottom) == 6 &&
+                    frame.left >= monitor.rcWork.left && frame.right <= monitor.rcWork.right,
+                    "Compact menu stays six DIP clear of the 40 DIP pill and inside the work area");
+        };
         const auto open = [&] {
             const auto* row = card.model.selectResetRow(card.hit(rowPoint));
             require(row == &target, "native card hit selects the second Codex account");
             menu.items = buildWidgetContextMenu(compact, row);
             menu.layout = makePopupMenuLayout(menu.surface, menu.items, false, menu.dpi);
+            if (compact) {
+                const auto& work = monitor.rcWork;
+                const LONG y = above ? work.bottom - 40 : work.top;
+                SetWindowPos(popup.hwnd, nullptr, work.left + 8, y, static_cast<int>(card.layout.width), 40,
+                             SWP_NOACTIVATE | SWP_NOZORDER);
+                RECT pill{};
+                require(GetWindowRect(popup.hwnd, &pill) != FALSE, "read Compact anchor");
+                menu.compactCard = pill;
+                const POINT anchor{pill.left + 94, pill.top + 20};
+                const SIZE size{static_cast<LONG>(menu.layout.width), static_cast<LONG>(menu.layout.height)};
+                const RECT r = placePopupMenuRect(work, anchor, size, 6, false, &pill);
+                SetWindowPos(resetPopup, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                             SWP_NOACTIVATE | SWP_NOZORDER);
+                require(r.left == anchor.x, "Compact popup horizontal anchor follows the clicked account");
+                checkClearance();
+            }
             menu.showing = true;
         };
         const auto confirmMenu = [&] {
             open();
             menuClick(Action::UseReset);
+            checkClearance();
             require(menu.visible() && menu.window == resetPopup && menu.items.front().label == L"Codex · second@example.test" &&
                         menu.items[1].label == L"Reset quota to 100%? (2 saved)" && card.jobs.empty(),
                     "Use Reset changes the same popup to confirmation for the hit account");
@@ -199,6 +229,7 @@ void resetMenuFixture(const std::wstring& home, const AccountSpec& account) {
         };
         checkDismissal([&] { menuClick(Action::CancelReset); });
         checkDismissal([&] { SendMessageW(resetPopup, WM_KEYDOWN, VK_ESCAPE, 0); });
+        above = true;
         checkDismissal([&] { SendMessageW(resetPopup, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(-10, -10)); });
         confirmMenu();
         menuClick(Action::ConfirmReset);

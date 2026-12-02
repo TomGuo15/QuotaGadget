@@ -70,6 +70,10 @@ enum class Mark {
     Claude,
     Antigravity,
     Refresh,
+    Reset,
+    Check,
+    Show,
+    Hide,
     Gear,
     Collapse,
     Expand,
@@ -105,6 +109,7 @@ struct Layout {
     Layout& operator=(Layout&&) noexcept = default;
     float width = 286, height{}, maxScroll{}, scroll{};
     bool light{}, glass = true;
+    Ink glassInk = Ink::Glass;
     float cornerRadius = 16;
     Rect viewport;
     std::vector<Item> items;
@@ -118,7 +123,7 @@ Layout makeLayout(const AppConfig&, const View&);
 struct MenuItem {
     Action action;
     std::wstring label;
-    bool checked = false;
+    Mark icon = Mark::Box;
     bool destructive = false;
 };
 using MenuItems = std::vector<MenuItem>;

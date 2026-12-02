@@ -12,6 +12,18 @@ void setMenuCursor(int index) {
     SetCursor(LoadCursorW(nullptr, index < 0 ? IDC_ARROW : IDC_HAND));
 }
 
+LONG pixels(float dip, UINT dpi) {
+    return static_cast<LONG>(std::ceil(dip * dpi / 96.0f));
+}
+
+RECT clampMenuRect(RECT work, POINT origin, SIZE size) {
+    size.cx = std::min(size.cx, work.right - work.left);
+    size.cy = std::min(size.cy, work.bottom - work.top);
+    const LONG x = std::clamp(origin.x, work.left, work.right - size.cx);
+    const LONG y = std::clamp(origin.y, work.top, work.bottom - size.cy);
+    return {x, y, x + size.cx, y + size.cy};
+}
+
 } // namespace
 
 Layout makePopupMenuLayout(Surface& surface, const MenuItems& items, bool light, UINT dpi, int active) {
@@ -21,16 +33,15 @@ Layout makePopupMenuLayout(Surface& surface, const MenuItems& items, bool light,
     }, &surface);
 }
 
-RECT placePopupMenuRect(RECT work, POINT anchor, SIZE size, LONG gap, bool tray) {
-    size.cx = std::min(size.cx, work.right - work.left);
-    size.cy = std::min(size.cy, work.bottom - work.top);
-    LONG x = anchor.x + (tray ? 0 : gap);
-    LONG y = anchor.y + gap;
-    if (!tray && x + size.cx > work.right) x = anchor.x - gap - size.cx;
-    if (tray || y + size.cy > work.bottom) y = anchor.y - gap - size.cy;
-    x = std::clamp(x, work.left, work.right - size.cx);
-    y = std::clamp(y, work.top, work.bottom - size.cy);
-    return {x, y, x + size.cx, y + size.cy};
+RECT placePopupMenuRect(RECT work, POINT anchor, SIZE size, LONG gap, bool tray, const RECT* compactCard) {
+    LONG x = anchor.x;
+    LONG y = (compactCard ? compactCard->bottom : anchor.y) + gap;
+    if (!tray && !compactCard) {
+        x += gap;
+        if (x + size.cx > work.right) x = anchor.x - gap - size.cx;
+    }
+    if (tray || y + size.cy > work.bottom) y = (compactCard ? compactCard->top : anchor.y) - gap - size.cy;
+    return clampMenuRect(work, {x, y}, size);
 }
 
 int stepMenuIndex(const MenuItems& items, int active, WPARAM key) {
@@ -49,7 +60,8 @@ PopupMenuWindow::~PopupMenuWindow() {
     if (window) DestroyWindow(window);
 }
 
-void PopupMenuWindow::show(HWND parent, POINT anchor, bool tray, bool light, const MenuItems& model) {
+void PopupMenuWindow::show(HWND parent, POINT anchor, bool tray, bool light, const MenuItems& model,
+                           std::optional<RECT> card) {
     hide();
     MONITORINFO monitor{sizeof(monitor), {}, {}, 0};
     if (!GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), &monitor)) return;
@@ -63,13 +75,13 @@ void PopupMenuWindow::show(HWND parent, POINT anchor, bool tray, bool light, con
         SetWindowPos(window, nullptr, anchor.x, anchor.y, 1, 1, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW);
     }
     dpi = GetDpiForWindow(window);
+    compactCard = card;
     items = model;
     active = -1;
     mouseActive = false;
     layout = makePopupMenuLayout(surface, items, light, dpi);
-    const auto pixels = [this](float dip) { return static_cast<LONG>(std::ceil(dip * dpi / 96.0f)); };
-    const auto r = placePopupMenuRect(monitor.rcWork, anchor, {pixels(layout.width), pixels(layout.height)},
-                                      pixels(6), tray);
+    const auto r = placePopupMenuRect(monitor.rcWork, anchor, {pixels(layout.width, dpi), pixels(layout.height, dpi)},
+                                      pixels(6, dpi), tray, compactCard ? &*compactCard : nullptr);
     applyFramelessChrome(window, light);
     SetWindowPos(window, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top,
                  SWP_NOACTIVATE | SWP_NOREDRAW);
@@ -108,11 +120,12 @@ void PopupMenuWindow::replace(const MenuItems& model) {
         hide();
         return;
     }
-    const LONG w = static_cast<LONG>(std::ceil(layout.width * dpi / 96));
-    const LONG h = static_cast<LONG>(std::ceil(layout.height * dpi / 96));
-    const auto& work = monitor.rcWork;
-    SetWindowPos(window, nullptr, std::max(work.left, std::min(rect.left, work.right - w)),
-                 std::max(work.top, std::min(rect.top, work.bottom - h)), w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+    const SIZE size{pixels(layout.width, dpi), pixels(layout.height, dpi)};
+    const POINT origin{rect.left, rect.top};
+    rect = compactCard ? placePopupMenuRect(monitor.rcWork, origin, size, pixels(6, dpi), false, &*compactCard)
+                       : clampMenuRect(monitor.rcWork, origin, size);
+    SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+                 SWP_NOACTIVATE | SWP_NOZORDER);
     if (!surface.paint(window, layout, dpi, true)) hide();
 }
 

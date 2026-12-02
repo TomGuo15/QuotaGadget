@@ -17,7 +17,7 @@ inline D2D1_ROUNDED_RECT rounded(Rect r, float radius) {
     const float rr = std::min({radius, r.w / 2, r.h / 2});
     return {bounds(r), rr, rr};
 }
-void drawArc(ID2D1RenderTarget*, const Item&, bool light);
+void drawArc(ID2D1RenderTarget*, ID2D1Factory*, ID2D1SolidColorBrush*, ID2D1StrokeStyle*, const Item&, bool light);
 void drawGlyph(ID2D1RenderTarget*, ID2D1Factory*, ID2D1SolidColorBrush*, ID2D1StrokeStyle*, const Item&);
 
 } // namespace qg

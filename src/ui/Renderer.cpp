@@ -256,7 +256,7 @@ struct Renderer::State {
                     label(e);
                     break;
                 case Mark::Arc:
-                    drawArc(target.Get(), e, light);
+                    drawArc(target.Get(), factory.Get(), brush.Get(), stroke.Get(), e, light);
                     break;
                 case Mark::Box:
                     target->FillRoundedRectangle(rounded(e.rect, e.radius), brush.Get());

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 namespace qg::test {
@@ -23,6 +24,59 @@ const Item& textItem(const Layout& layout, std::wstring_view value) {
     if (it == layout.items.end()) throw std::runtime_error("missing Radial text");
     return *it;
 }
+
+Layout arcScene(bool light) {
+    AppConfig config;
+    config.rows = {{{ProviderKind::Codex, {}}, {}}, {{ProviderKind::Antigravity, {}}, {}},
+                   {{ProviderKind::Claude, {}}, {}}};
+    config.rows[0].quota.windows = {{"Week", 0, 0}};
+    config.rows[1].quota.windows = {{"Gemini Wk", 58, 0}, {"Claude Wk", 90, 0}};
+    config.rows[2].quota.windows = {{"5h", 100, 0}, {"Week", 99.95, 0}};
+    View view;
+    view.light = light;
+    auto scene = makeLayout(config, view);
+    scene.glass = false;
+    std::erase_if(scene.items, [](const Item& item) { return item.mark != Mark::Arc; });
+    require(scene.items.size() == 5, "render the single, stacked-pool and near-empty gauges");
+    return scene;
+}
+
+using Rgba = std::array<uint8_t, 4>;
+
+Rgba opaque(uint32_t rgb) {
+    return {static_cast<uint8_t>(rgb >> 16), static_cast<uint8_t>(rgb >> 8), static_cast<uint8_t>(rgb), 255};
+}
+
+template<class Sample>
+void checkArcPixels(const Layout& scene, Sample sample) {
+    const Rgba track = scene.light ? Rgba{2, 3, 5, 31} : Rgba{84, 84, 99, 255}; // Premultiplied.
+    const auto check = [&](const Item& arc, double degrees, Rgba expected, const char* reason) {
+        const double radians = degrees * std::numbers::pi / 180;
+        const auto x = arc.rect.x + arc.rect.w / 2 + arc.radius * std::cos(radians);
+        const auto y = arc.rect.y + arc.rect.h / 2 + arc.radius * std::sin(radians);
+        const auto pixel = sample(static_cast<int>(2 * x), static_cast<int>(2 * y));
+        for (size_t i = 0; i < expected.size(); ++i)
+            require(std::abs(pixel[i] - expected[i]) <= 2, reason);
+    };
+    const auto active = [&](const Item& arc, double start, double sweep, float fraction) {
+        const auto color = opaque(quotaGradient(scene.light, fraction, true));
+        for (double t : {0.0, .5, 1.0})
+            check(arc, start + sweep * fraction * t, color, "arc start, midpoint and tip must all use the pool health color");
+        if (fraction < 1)
+            check(arc, start + sweep * (1 + fraction) / 2, track, "unspent arc length exposes the recessed track");
+    };
+    active(scene.items[0], -212, 244, 1);
+    check(scene.items[0], 90, {}, "the 244-degree sweep leaves its bottom gap transparent");
+    active(scene.items[1], -168, 156, .42f);
+    active(scene.items[2], 168, -156, .10f);
+    check(scene.items[1], 0, {}, "oppositely directed pool arcs leave the right gap transparent");
+    for (double angle : {-168.0, -90.0, -12.0})
+        check(scene.items[3], angle, track, "zero quota leaves only the recessed track, including its start");
+    active(scene.items[4], 168, -156, .0005f);
+    check(scene.items[4], 170, opaque(quotaGradient(scene.light, .0005f, true)),
+          "a sub-degree active arc has a visible rounded cap behind its start");
+}
+
 #ifdef _WIN32
 double luminance(uint32_t rgb) {
     auto linear = [&](int shift) {
@@ -78,6 +132,15 @@ void renderedInkContrast(bool light) {
         require(SUCCEEDED(bitmap->CopyPixels(&rect, 4, 4, bgra.data())), "read rendered alpha and ink");
         return bgra;
     };
+    const auto arcs = arcScene(light);
+    target->BeginDraw();
+    target->Clear(D2D1::ColorF(0, 0.f));
+    const auto arcsDrawn = renderer.draw(target.Get(), arcs);
+    require(SUCCEEDED(target->EndDraw()) && SUCCEEDED(arcsDrawn), "draw Direct2D gauge arcs to the 192-DPI bitmap");
+    checkArcPixels(arcs, [&](int x, int y) {
+        const auto bgra = sample(x, y);
+        return Rgba{bgra[2], bgra[1], bgra[0], bgra[3]};
+    });
     config.rows = {
         {{ProviderKind::Codex, {}}, {}}, {{ProviderKind::Claude, {}}, {}}, {{ProviderKind::Antigravity, {}}, {}}};
     constexpr std::array surfaces{std::pair{Face::Gadget, false}, std::pair{Face::Gadget, true},
@@ -142,6 +205,22 @@ void renderedInkContrast(bool light) {
     const auto idlePixels = pixels();
     view.hovered = true;
     require(idlePixels == pixels(), "hover leaves every rendered card pixel unchanged at 125% scaling");
+}
+#elif defined(__APPLE__)
+void renderedMacArcs(bool light) {
+    const auto scene = arcScene(light);
+    const auto width = static_cast<size_t>(scene.width * 2), height = static_cast<size_t>(scene.height * 2);
+    std::vector<Rgba> pixels(width * height);
+    auto space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    auto context = CGBitmapContextCreate(pixels.data(), width, height, 8, width * 4, space,
+        static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast) | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    require(context != nullptr, "create CoreGraphics gauge bitmap");
+    CGContextTranslateCTM(context, 0, height);
+    CGContextScaleCTM(context, 2, -2);
+    drawLayout(context, scene);
+    CGContextRelease(context);
+    checkArcPixels(scene, [&](int x, int y) { return pixels.at(y * width + x); });
 }
 #endif
 template<class Measure>
@@ -494,6 +573,8 @@ void radialLayoutTests() {
         }
 #ifdef _WIN32
         renderedInkContrast(theme);
+#elif defined(__APPLE__)
+        renderedMacArcs(theme);
 #endif
     }
 }

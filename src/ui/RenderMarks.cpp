@@ -68,71 +68,33 @@ void drawGlyph(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1SolidColor
         if (e.angle != 0) target->SetTransform(previous);
     }
 }
-void drawArc(ID2D1RenderTarget* target, const Item& e, bool light) {
-    float dpiX, dpiY;
-    target->GetDpi(&dpiX, &dpiY);
-    const float pixelX = 96 / dpiX, pixelY = 96 / dpiY, feather = (pixelX + pixelY) / 2;
-    const float left = std::floor(e.rect.x / pixelX), top = std::floor(e.rect.y / pixelY);
-    const UINT width = static_cast<UINT>(std::ceil((e.rect.x + e.rect.w) / pixelX) - left);
-    const UINT height = static_cast<UINT>(std::ceil((e.rect.y + e.rect.h) / pixelY) - top);
+void drawArc(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1SolidColorBrush* brush,
+             ID2D1StrokeStyle* roundCaps, const Item& e, bool light) {
+    if (e.sweep == 0 || e.radius <= 0) return;
     const float cx = e.rect.x + e.rect.w / 2, cy = e.rect.y + e.rect.h / 2;
-    constexpr float pi = std::numbers::pi_v<float>;
-    const float start = e.angle * pi / 180, sweep = e.sweep * pi / 180;
-    auto point = [&](float t) {
-        const float a = start + t * sweep;
-        return D2D1::Point2F(e.radius * std::cos(a), e.radius * std::sin(a));
+    const auto point = [&](float degrees) {
+        const auto angle = degrees * std::numbers::pi_v<float> / 180;
+        return D2D1::Point2F(cx + e.radius * std::cos(angle), cy + e.radius * std::sin(angle));
     };
-    const auto first = point(0), tip = point(e.fraction), last = point(1);
-    auto pixels = std::make_unique<uint32_t[]>(static_cast<size_t>(width) * height);
-    for (UINT y = 0; y < height; ++y) {
-        for (UINT x = 0; x < width; ++x) {
-            const float dx = (left + static_cast<float>(x) + .5f) * pixelX - cx;
-            const float dy = (top + static_cast<float>(y) + .5f) * pixelY - cy;
-            const float radial = std::abs(std::hypot(dx, dy) - e.radius);
-            auto coverage = [&](float distance) {
-                return std::clamp((e.size / 2 - distance) / feather + .5f, 0.0f, 1.0f);
-            };
-            if (coverage(radial) == 0) continue;
-            float angle = std::atan2(dy, dx) - start;
-            if (sweep < 0) angle = -angle;
-            if (angle < 0) angle += 2 * pi;
-            if (angle >= 2 * pi) angle -= 2 * pi;
-            const float along = angle / std::abs(sweep);
-            auto distance = [&](D2D1_POINT_2F p) { return std::hypot(dx - p.x, dy - p.y); };
-            const float fromStart = distance(first);
-            const float track = coverage(along <= 1 ? radial : std::min(fromStart, distance(last)));
-            if (track == 0) continue;
-            float active = 0, t = along;
-            if (e.fraction > 0) {
-                if (along <= e.fraction)
-                    active = coverage(radial);
-                else {
-                    const float fromTip = distance(tip);
-                    active = coverage(std::min(fromStart, fromTip));
-                    t = fromStart < fromTip ? 0 : e.fraction;
-                }
-            }
-            // Both strokes cover the same centerline. Composite their disjoint coverage
-            // once to avoid a dark outline on the antialiased edge of the colored stroke.
-            const float exposed = std::max(0.0f, track - active) * (light ? .12f : 1.0f);
-            const uint32_t recessed = light ? 0x0f172a : 0x545463;
-            const uint32_t fill = quotaGradient(light, t, true);
-            uint32_t pixel = static_cast<uint32_t>(std::lround(255 * (active + exposed))) << 24;
-            for (auto shift : {16, 8, 0}) {
-                const float channel = static_cast<float>((fill >> shift) & 255) * active +
-                                      static_cast<float>((recessed >> shift) & 255) * exposed;
-                pixel |= static_cast<uint32_t>(std::lround(channel)) << shift;
-            }
-            pixels[static_cast<size_t>(y) * width + x] = pixel;
-        }
-    }
-    ComPtr<ID2D1Bitmap> bitmap;
-    const auto properties = D2D1::BitmapProperties(
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), dpiX, dpiY);
-    check(target->CreateBitmap({width, height}, pixels.get(), width * 4, properties, &bitmap));
-    const auto rect = D2D1::RectF(left * pixelX, top * pixelY, (left + static_cast<float>(width)) * pixelX,
-                                  (top + static_cast<float>(height)) * pixelY);
-    target->DrawBitmap(bitmap.Get(), rect, 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    const auto stroke = [&](float start, float sweep, D2D1_COLOR_F color) {
+        ComPtr<ID2D1PathGeometry> path;
+        check(factory->CreatePathGeometry(&path));
+        ComPtr<ID2D1GeometrySink> sink;
+        check(path->Open(&sink));
+        sink->BeginFigure(point(start), D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddArc({point(start + sweep), {e.radius, e.radius}, 0,
+                      sweep > 0 ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+                      std::abs(sweep) > 180 ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL});
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        check(sink->Close());
+        brush->SetColor(color);
+        target->DrawGeometry(path.Get(), brush, e.size, roundCaps);
+    };
+    const auto degrees = std::abs(e.sweep);
+    const auto active = e.fraction > 0 ? std::copysign(std::min(degrees, std::max(.5f, degrees * e.fraction)), e.sweep) : 0;
+    if (active != e.sweep)
+        stroke(e.angle + active, e.sweep - active, light ? D2D1::ColorF(0x0f172a, .12f) : D2D1::ColorF(0x545463));
+    if (active != 0) stroke(e.angle, active, D2D1::ColorF(quotaGradient(light, e.fraction, true)));
 }
 
 } // namespace qg

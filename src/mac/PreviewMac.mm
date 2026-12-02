@@ -125,6 +125,9 @@ int renderMacPreviews(const char* directory) {
                     view.hoveredRow = -1;
                     const auto card = makeLayout(config, view);
                     save(dir / (prefix + (compact ? "compact.png" : "radial.png")), card);
+                    if (!compact)
+                        std::filesystem::copy_file(dir / (prefix + "radial.png"), dir / (prefix + "card.png"),
+                                                   std::filesystem::copy_options::overwrite_existing);
                     view.hoveredRow = 1;
                     const auto hovered = makeLayout(config, view);
                     auto bar = makeHoverBarLayout(light, true, compact, 0);

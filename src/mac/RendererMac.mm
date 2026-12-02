@@ -201,13 +201,11 @@ void drawArc(CGContextRef context, const Item& item, bool light) {
         CGContextAddArc(context, 0, 0, item.radius, start + sweep * a, start + sweep * b, sweep < 0);
         CGContextStrokePath(context);
     };
-    stroke(0, 1);
-    // Overlapping round-ended sections follow the quota ramp around the ring in either direction.
-    const auto steps = static_cast<int>(std::ceil(std::abs(sweep) * item.radius * item.fraction));
-    for (int i = 0; i < steps; ++i) {
-        const auto a = item.fraction * i / steps, b = item.fraction * (i + 1) / steps;
-        rgb(context, quotaGradient(light, (a + b) / 2, true));
-        stroke(a, b);
+    const float active = item.fraction > 0 ? std::min(1.f, std::max(item.fraction, .5f / std::abs(item.sweep))) : 0;
+    if (active < 1) stroke(active, 1);
+    if (active > 0) {
+        rgb(context, quotaGradient(light, item.fraction, true));
+        stroke(0, active);
     }
 }
 

@@ -80,23 +80,30 @@ void popupMouseActions() {
                 items[5].action == Action::Settings && items[6].label.empty() && items[7].action == Action::Quit,
                 "contextual saved-reset menu preserves the widget commands and names the next layout");
     }
-    const auto checkDisabled = [&] {
-        menu.items = buildWidgetContextMenu(false, &account);
+    const auto checkDisabled = [&](std::wstring_view label, bool busy = false) {
+        menu.items = buildWidgetContextMenu(false, &account, busy);
         menu.layout = makePopupMenuLayout(menu.surface, menu.items, false, menu.dpi);
         menu.showing = true;
-        require(menu.items[0].label == L"↺  At 100% (2 saved)" && menu.layout.hit(20, 20).index < 0 &&
-                    stepMenuIndex(menu.items, -1, VK_HOME) == 2, "empty, full and failed rows skip reset in navigation");
+        require(menu.items[0].label == label && menu.items[0].action == Action::Surface &&
+                    menu.layout.hit(20, 20).index < 0 && stepMenuIndex(menu.items, -1, VK_HOME) == 2,
+                "disabled reset shows its reason and is skipped in navigation");
         SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, row(20));
         SendMessageW(popup, WM_LBUTTONUP, 0, row(20));
         require(menu.visible() && selection() == Action::Surface, "clicking a disabled reset leaves the menu open");
         menu.hide();
     };
-    checkDisabled();
+    checkDisabled(L"↺  Unavailable (2 saved)");
     account.quota.windows = {{"5h", 0, 0}, {"Week", 0, 0}};
-    checkDisabled();
-    account.quota.windows.back().usedPercent = 80;
+    checkDisabled(L"↺  At 100% (2 saved)");
+    account.quota.windows.back().usedPercent = 82;
+    checkDisabled(L"↺  Refreshing… (2 saved)", true);
     account.quota.error = "Fixture unavailable";
-    checkDisabled();
+    checkDisabled(L"↺  Unavailable (2 saved)");
+    account.quota.error.clear();
+    const auto items = buildWidgetContextMenu(false, &account);
+    const auto layout = makePopupMenuLayout(menu.surface, items, false, menu.dpi);
+    require(items.front().label == L"↺  Use Reset (2)" && layout.hit(20, 20).action == Action::UseReset,
+            "18% remaining offers a clickable reset");
 }
 
 void popupMenuLayout() {

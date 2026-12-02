@@ -412,8 +412,11 @@ MenuItems buildWidgetContextMenu(bool compact, const AccountRow* row, bool busy)
         return buildTrayContextMenu(true, compact);
     const bool enabled = !busy && canUseSavedReset(*row);
     const auto count = std::to_wstring(row->quota.savedResets);
+    const bool available = row->quota.error.empty() && !row->quota.windows.empty();
+    const auto* disabledLabel = busy ? L"Refreshing…" : (available ? L"At 100%" : L"Unavailable");
     return {{enabled ? Action::UseReset : Action::Surface,
-             enabled ? L"↺  Use Reset (" + count + L")" : L"↺  At 100% (" + count + L" saved)"},
+             enabled ? L"↺  Use Reset (" + count + L")"
+                     : std::wstring(L"↺  ") + disabledLabel + L" (" + count + L" saved)"},
             {Action::Surface, {}}, {Action::Hide, L"Hide"},
             {Action::ToggleCompact, compact ? L"Expand" : L"Compact"},
             {Action::Refresh, L"Refresh"}, {Action::Settings, L"Settings"},

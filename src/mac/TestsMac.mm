@@ -345,28 +345,34 @@ void checkResetMenu() {
                 throw std::runtime_error("right-click and Control-click must target the second Codex row");
             return app->menuPanel.contentView.subviews.lastObject;
         };
-        const auto checkDisabled = [&] {
+        const auto checkDisabled = [&](std::wstring_view label) {
             auto menu = open();
             const auto& layout = app->menuLayout;
-            if (layout.hit(20, 20).index != -1 || std::none_of(layout.items.begin(), layout.items.end(), [](const Item& i) {
-                    return i.text == L"↺  At 100% (2 saved)" && i.ink == Ink::SecondaryText;
-                })) throw std::runtime_error("empty, full and failed rows must show a disabled saved reset");
+            if (layout.hit(20, 20).index != -1 || std::none_of(layout.items.begin(), layout.items.end(), [&](const Item& i) {
+                    return i.text == label && i.ink == Ink::SecondaryText;
+                })) throw std::runtime_error("disabled reset must show its reason and have no hit target");
             click(menu, NSMakePoint(20, 20));
             if (!app->menuPanel.visible || !app->jobs.empty())
                 throw std::runtime_error("clicking a disabled saved reset must leave the menu open");
             escape(menu);
         };
         target.quota.windows.clear();
-        checkDisabled();
+        checkDisabled(L"↺  Unavailable (2 saved)");
         target.quota.windows = {{"5h", 0, 0}, {"Week", 0, 0}};
-        checkDisabled();
-        target.quota.windows.back().usedPercent = 12;
+        checkDisabled(L"↺  At 100% (2 saved)");
+        target.quota.windows.back().usedPercent = 82;
+        app->model->view.resetting = target.account;
+        checkDisabled(L"↺  Refreshing… (2 saved)");
+        app->model->view.resetting.reset();
         target.quota.error = "Fixture unavailable";
-        checkDisabled();
+        checkDisabled(L"↺  Unavailable (2 saved)");
         target.quota.error.clear();
         const auto checkDismissal = [&](auto dismiss, bool confirm = false) {
             auto menu = open();
             const auto panel = app->menuPanel;
+            if (std::none_of(app->menuLayout.items.begin(), app->menuLayout.items.end(), [](const Item& i) {
+                    return i.text == L"↺  Use Reset (2)";
+                })) throw std::runtime_error("18% remaining must offer Use Reset (2)");
             click(menu, actionPoint(app->menuLayout, Action::UseReset));
             if (app->menuPanel != panel || !panel.visible || panel.contentView.subviews.lastObject != menu ||
                 app->menuLayout.glass || !app->jobs.empty() ||

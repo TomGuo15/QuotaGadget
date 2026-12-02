@@ -453,10 +453,12 @@ void hideChild(NSPanel* p) {
 }
 - (void)quickMenu:(NSEvent*)event inView:(NSView*)source {
     [self hideQuickMenu];
-    const NSRect work = source.window.screen.visibleFrame;
+    const BOOL fromStatusItem = source == statusItem.button;
+    NSScreen* screen = source.window.screen ?: NSScreen.mainScreen;
+    const NSRect work = screen.visibleFrame;
     const NSRect button = [source.window convertRectToScreen:[source convertRect:source.bounds toView:nil]];
-    const NSPoint anchor = source == statusItem.button ? NSMakePoint(NSMinX(button), NSMinY(button))
-                                                       : [source.window convertPointToScreen:event.locationInWindow];
+    const NSPoint anchor = fromStatusItem ? NSMakePoint(NSMinX(button), NSMinY(button))
+                                          : [source.window convertPointToScreen:event.locationInWindow];
     hideChild(tooltip);
     hideChild(barPanel);
     menuLayout = makeMacPopupMenuLayout(buildTrayContextMenu(cardPanel.visible, model->config.compact), model->view.light);
@@ -479,7 +481,7 @@ void hideChild(NSPanel* p) {
     const CGFloat x = std::clamp(anchor.x, NSMinX(work), std::max(NSMinX(work), NSMaxX(work) - menuLayout.width));
     const CGFloat y = std::clamp(anchor.y - menuLayout.height, NSMinY(work), std::max(NSMinY(work), NSMaxY(work) - menuLayout.height));
     [menuPanel setFrameOrigin:NSMakePoint(x, y)];
-    if (cardPanel.visible) [cardPanel addChildWindow:menuPanel ordered:NSWindowAbove];
+    if (!fromStatusItem) [cardPanel addChildWindow:menuPanel ordered:NSWindowAbove];
     [menuPanel makeKeyAndOrderFront:nil];
     [menuPanel makeFirstResponder:view];
     const auto clicks = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;

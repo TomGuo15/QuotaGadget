@@ -25,7 +25,19 @@ struct WidgetFixture {
     void launch() {
         [app applicationDidFinishLaunching:[NSNotification notificationWithName:NSApplicationDidFinishLaunchingNotification
                                                                         object:NSApp]];
-        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.15]];
+        if (!app->model->options.noTray) {
+            NSStatusBarButton* button = app->statusItem.button;
+            auto attached = [&] {
+                NSWindow* window = button.window;
+                return window.screen &&
+                    NSIntersectsRect([window convertRectToScreen:[button convertRect:button.bounds toView:nil]],
+                                     window.screen.frame);
+            };
+            NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+            while (!attached() && deadline.timeIntervalSinceNow > 0)
+                [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+            if (!attached()) throw std::runtime_error("menu-bar button did not attach to a screen");
+        }
     }
     ~WidgetFixture() {
         app->closing = true;
@@ -154,7 +166,8 @@ void checkWidgetControls() {
     for (bool visible : {true, false}) {
         clickStatus(button, NSEventTypeRightMouseUp);
         checkVisible(visible);
-        if (!app->menuPanel.visible || !NSContainsRect(button.window.screen.visibleFrame, app->menuPanel.frame)) {
+        if (!app->menuPanel.visible || app->menuPanel.parentWindow ||
+            !NSContainsRect(button.window.screen.visibleFrame, app->menuPanel.frame)) {
             NSString* reason = [NSString stringWithFormat:@"status quick menu (card %d, menu %d): frame %@, work %@",
                 visible, app->menuPanel.visible, NSStringFromRect(app->menuPanel.frame),
                 NSStringFromRect(button.window.screen.visibleFrame)];

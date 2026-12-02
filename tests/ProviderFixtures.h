@@ -1,8 +1,5 @@
 #pragma once
 #include "providers/ProviderCommon.h"
-#ifdef _WIN32
-#include <objbase.h>
-#endif
 #include <filesystem>
 #include <stdexcept>
 
@@ -13,12 +10,8 @@ inline void check(bool pass, const char* name) {
 }
 #ifdef _WIN32
 struct Temporary {
-    fs::path dir;
+    fs::path dir = fs::temp_directory_path() / randomPathId();
     Temporary() {
-        GUID id{};
-        wchar_t name[40]{};
-        check(SUCCEEDED(CoCreateGuid(&id)) && StringFromGUID2(id, name, 40), "provider fixture id");
-        dir = fs::temp_directory_path() / (std::wstring(L"quota-provider-") + name);
         check(fs::create_directory(dir), "provider fixture directory");
     }
     ~Temporary() {

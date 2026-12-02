@@ -196,10 +196,14 @@ void requireLayoutTextFit(Measure measureWidth) {
         return i.mark == Mark::Arc && i.rect.x > value.rect.x;
     });
     const auto& r = value.rect;
+    const float compactWidth = measureWidth(value);
+    if (r.w - compactWidth < 4)
+        overflow += "Compact 100% measured " + std::to_string(compactWidth) +
+                    " DIP and needs four additional DIPs inside the value box\n";
     require(textItem(compact, L"9+").mono && pill != compact.items.end() && nextRing != compact.items.end() &&
-                r.w - measureWidth(value) >= 4 && r.x > pill->rect.x && r.x + r.w < pill->rect.x + pill->rect.w &&
+                r.x > pill->rect.x && r.x + r.w < pill->rect.x + pill->rect.w &&
                 r.y > pill->rect.y && r.y + r.h < pill->rect.y + pill->rect.h && nextRing->rect.x - (r.x + r.w) >= 6,
-            "compact 100% has four spare DIPs inside its box, fits its hover pill and clears the next ring");
+            "compact 100% fits its hover pill and clears the next ring");
 
     cfg.compact = false;
     ag.windows = {{"Gemini", 0, reset}};

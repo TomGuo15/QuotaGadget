@@ -219,7 +219,7 @@ struct GadgetBuilder : Builder {
             gaugeIcon(row.account.provider, windows, {x, 7, 26, 26}, 2.8f, 13, row.quota.savedResets);
             const Rect value{x + 29, 5, 36, out.height - 10};
             if (const auto* primary = windows.week ? windows.week : windows.single())
-                quotaPercent(value, *primary, Align::Left, 13);
+                quotaPercent(value, *primary, Align::Left, 12);
             else
                 text(value, L"—", 12, Ink::SecondaryText);
             region({x, 0, pitch, out.height}, Action::Detail, {}, static_cast<int>(i));

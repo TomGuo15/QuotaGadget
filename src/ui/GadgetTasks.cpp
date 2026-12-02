@@ -7,7 +7,7 @@ void GadgetWindow::fetch(const AccountSpec& a, bool manual) {
     if (model.options.isolated || closing) return;
     if (jobs.mergeRefresh(a, manual)) return;
     jobs.start(hwnd, FetchResult{a, model.home, manual, false, {}});
-    SetTimer(hwnd, spinTimer, 40, nullptr);
+    SetTimer(hwnd, spinTimer, 33, nullptr);
 }
 void GadgetWindow::refresh(bool manual) {
     for (auto& row : model.config.rows) fetch(row.account, manual);
@@ -26,6 +26,7 @@ void GadgetWindow::updateClis(bool manual) {
     if (auto task = model.prepareCliUpdate(manual, now)) {
         try {
             jobs.start(hwnd, std::move(*task));
+            SetTimer(hwnd, spinTimer, 33, nullptr);
         } catch (...) {
             WorkerResult failed = std::move(*task);
             model.acceptWorkerResult(failed, now);
@@ -52,7 +53,7 @@ void GadgetWindow::done(LPARAM message) {
     if (reorder && effects.cancelReorder) settings.stopReorder();
     for (const auto& account : effects.fetch) fetch(account, effects.manual);
     if (std::holds_alternative<CliUpdateTaskResult>(*result)) scheduleClis();
-    if (!jobs.fetching()) {
+    if (!jobs.fetching() && !model.view.signingIn && !model.view.updatingClis) {
         KillTimer(hwnd, spinTimer);
         model.view.spin = 0;
     }

@@ -16,19 +16,16 @@ void GadgetWindow::activate(const Hit& button) {
         if (!IsWindowVisible(hwnd)) visibility(true);
         if (model.toggleSetting(config.compact)) {
             if (view.face == Face::Settings) settings.stopReorder();
-            view.face = Face::Gadget;
-            view.scroll = 0;
+            view.setFace(Face::Gadget);
         }
         break;
     case Action::Settings:
         if (!IsWindowVisible(hwnd)) visibility(true);
-        view.face = Face::Settings;
-        view.scroll = 0;
+        view.setFace(Face::Settings);
         break;
     case Action::Done:
         settings.stopReorder();
-        view.face = Face::Gadget;
-        view.scroll = 0;
+        view.setFace(Face::Gadget);
         break;
     case Action::Hide:
         visibility(false);
@@ -100,6 +97,7 @@ void SettingsController::add(ProviderKind provider) {
     if (auto task = window.model.prepareAddAccount(provider)) {
         try {
             window.jobs.start(window.hwnd, std::move(*task));
+            SetTimer(window.hwnd, GadgetWindow::spinTimer, 33, nullptr);
         } catch (...) {
             window.model.view.signingIn = false;
             throw;

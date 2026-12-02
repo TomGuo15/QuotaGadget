@@ -75,7 +75,8 @@ std::optional<AddAccountResult> AppModel::prepareAddAccount(ProviderKind provide
     AddAccountResult task{std::move(local), home, tryDefault, {}, false, false, {}};
     for (const auto& row : config.rows)
         if (row.account.provider == provider) task.existing.emplace_back(row.account, row.quota.email);
-    view.status = L"Waiting for sign-in…";
+    view.status.clear();
+    view.signingInProvider = provider;
     view.signingIn = true;
     return task;
 }
@@ -90,7 +91,8 @@ std::optional<CliUpdateTaskResult> AppModel::prepareCliUpdate(bool manual, int64
     if (manual || config.autoUpdateClis) task.targets = manual ? cliUpdate::all : cliSchedule.targets(now);
     task.fullPass = manual || now >= cliSchedule.fullDue;
     if (!task.checkApp && task.targets == cliUpdate::Targets{}) return {};
-    view.cliUpdateStatus = L"Checking for updates…";
+    view.manualUpdateFeedback = manual;
+    view.cliUpdateStatus.clear();
     view.updatingClis = true;
     return task;
 }

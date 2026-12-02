@@ -196,6 +196,20 @@ void layoutTests() {
     require(!layout.togglesOnDoubleClick(40, 21, view.face), "Settings ignores gadget double-click");
     require(!hasAction(layout, Action::AddAntigravity) && hasAction(layout, Action::AddClaude),
             "singleton add availability");
+    const Hit back = layout.hit(28, 24);
+    require(back.action == Action::Done && back.tip == L"Back" && !hasAction(layout, Action::Hide), "Back header and quiet footer");
+    const auto hasItem = [&](auto predicate) { return std::any_of(layout.items.begin(), layout.items.end(), predicate); };
+    require(hasItem([](const Item& i) { return i.radius == 10 && i.ink == Ink::Tonal && i.rect.x == 14 && i.rect.w == 258; }), "grouped preferences card");
+    const Hit remove = layout.hit(250, first);
+    view.setPointer(remove);
+    layout = makeLayout(cfg, view);
+    require(hasItem([](const Item& i) { return i.rgb == 0xef4444u && i.opacity == .14f; }), "remove hover");
+    view.setPointer(remove, remove);
+    layout = makeLayout(cfg, view);
+    require(hasItem([](const Item& i) { return i.rgb == 0xef4444u && i.opacity == .24f; }), "remove press");
+    view.setPointer(layout.hit(250, second), remove);
+    require(view.pressedAction == Action::Surface && view.hoveredIndex == 1, "same action on another row is not pressed");
+    view.setPointer({});
     view.reorder.begin(cfg.rows.size(), 0);
     view.reorder.move(53, 17, 1000);
     layout = makeLayout(cfg, view);
@@ -215,7 +229,7 @@ void layoutTests() {
     require(layout.height == 190 && layout.scroll == layout.maxScroll && layout.maxScroll > 0, "scroll bound");
     require(hasAction(layout, Action::Cancel) && !hasAction(layout, Action::AddCodex),
             "sign-in cancellation target");
-    require(layout.hit(245, 23).action == Action::Done &&
+    require(layout.hit(28, 23).action == Action::Done &&
                 layout.hit(246, layout.height - 24).action == Action::Quit,
             "scrolled viewport keeps header and footer accessible");
     view.face = Face::Gadget;

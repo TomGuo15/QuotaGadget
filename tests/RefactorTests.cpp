@@ -209,6 +209,9 @@ void widgetMenuAndTooltips() {
 #endif
     const auto measure = [](const Item&, float, void*) { return TextExtent{250.25f, 24.0f}; };
     const auto roomy = buildTooltipLayout(L"Quota tooltip", false, 1000, 200, measure, nullptr);
+    const auto multi = buildTooltipLayout(L"Account\nDetail", false, 1000, 200, measure, nullptr);
+    require(!roomy.items.at(0).bold && roomy.items[0].size == 11.5f && multi.items.at(0).bold && !multi.items.at(1).bold,
+            "only multiline tooltips have a bold heading");
     const auto narrow = buildTooltipLayout(L"Quota tooltip", false, 250, 200, measure, nullptr);
     require(roomy.width == 273 && roomy.items.size() == 1 && !roomy.items.front().wrap &&
                 narrow.width == 250 && narrow.items.size() == 1 && narrow.items.front().wrap,

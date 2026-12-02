@@ -138,7 +138,7 @@ void cliScheduleTests() {
     results[2].status = CliUpdateStatus::SkippedInUse;
     auto partial = summarizeCliUpdates(results);
     require(!partial.allInUse && partial.busy == Targets{false, false, true} &&
-                partial.message == L"Skipped agy (in use) · 2 up to date",
+                partial.message == L"Skipped Antigravity (in use) · 2 up to date",
             "mixed status and pending target");
     startup.complete(now, true, partial);
     require(startup.due() == now + retryInterval && startup.fullDue == now + interval &&
@@ -154,7 +154,7 @@ void cliScheduleTests() {
             "ongoing busy retry leaves regular cadence intact");
     results[2] = {CliUpdateStatus::Upgraded, "1.0.0", "1.1.0"};
     auto upgrade = summarizeCliUpdates(results);
-    require(upgrade.message == L"Updated agy 1.0.0 → 1.1.0" && !upgrade.allInUse,
+    require(upgrade.message == L"Updated Antigravity 1.0.0 → 1.1.0" && !upgrade.allInUse,
             "single upgrade includes versions");
     startup.complete(now + 2 * retryInterval, false, upgrade);
     require(startup.due() == now + interval, "successful retry clears busy state");
@@ -462,7 +462,7 @@ void cliSettingsTests() {
     };
     for (const auto* removed : {L"Accounts", L"Add account", L"Preferences", L"Updates", L"Auto-update app", L"Auto-update CLIs"})
         require(!label(removed), "redundant Settings labels removed");
-    require(label(L"No accounts") && label(L"Auto-update") && label(L"v1.2.1 · Update") &&
+    require(label(L"No accounts") && label(L"Auto-update") && label(L"v1.2.2") && label(L"Check") &&
             hasAction(layout, Action::AutoUpdateClis) && hasAction(layout, Action::UpdateClis),
             "manual check works with auto off");
     const auto control = [&](Action action) {
@@ -478,22 +478,35 @@ void cliSettingsTests() {
     const auto autoRow = control(Action::AutoUpdateClis);
     const auto preference = control(Action::ToggleStartup);
     const auto update = control(Action::UpdateClis);
-    require(autoRow.y == preference.y + preference.h && control(Action::ThemeAuto).y > autoRow.y &&
-            update.x == 16 && update.h == 24 && update.y == control(Action::Quit).y,
-            "one auto-update preference before Theme; version and Quit share the footer");
+    require(autoRow.y == preference.y + preference.h && control(Action::ThemeAuto).y < preference.y &&
+            update.x > 16 && update.h == 24 && update.y == control(Action::Quit).y,
+            "Theme precedes grouped preferences; version and Quit share the footer");
     view.status = L"Could not save settings.";
     layout = makeSettingsLayout(config, view);
     require(std::any_of(layout.items.begin(), layout.items.end(), [&](const Item& item) {
-                return item.text == view.status && item.rect.w == 250;
+                return item.text == view.status && item.rect.w >= 240;
             }) && !hasAction(layout, Action::Cancel), "finished sign-in or save errors use the full status row");
     view.status.clear();
     view.updatingClis = true;
     layout = makeLayout(config, view);
-    require(!hasAction(layout, Action::UpdateClis) && label(L"v1.2.1 · Checking…"), "cannot re-check while busy");
+    require(label(L"Check"), "background check does not announce itself");
+    view.manualUpdateFeedback = true;
+    layout = makeLayout(config, view);
+    require(!hasAction(layout, Action::UpdateClis) && label(L"Checking…"), "cannot re-check while busy");
     view.updatingClis = false;
     view.cliUpdateStatus = L"CLIs up to date";
     layout = makeLayout(config, view);
-    require(hasAction(layout, Action::UpdateClis) && label(L"v1.2.1 · Up to date"), "can re-check after a result");
+    require(hasAction(layout, Action::UpdateClis) && label(L"✓ Up to date"), "can re-check after a result");
+    view.cliUpdateStatus = L"Updated Codex 1 → 2";
+    layout = makeLayout(config, view);
+    require(label(L"✓ Updated"), "manual upgrade result");
+    view.cliUpdateStatus = L"App check failed";
+    layout = makeLayout(config, view);
+    require(label(L"Retry"), "action needed");
+    view.setFace(Face::Gadget);
+    view.setFace(Face::Settings);
+    layout = makeLayout(config, view);
+    require(label(L"Check"), "reopening Settings clears the badge");
     AppOptions options{file};
     options.isolated = true;
     AppModel isolated(std::move(options));
@@ -503,7 +516,7 @@ void cliSettingsTests() {
     require(!isolated.prepareCliUpdate(true, isolated.nextUpdateDue()) &&
             !isolated.prepareCliUpdate(false, isolated.nextUpdateDue()) &&
             layout.hit(update.x + update.w / 2, update.y + update.h / 2).action != Action::UpdateClis &&
-            label(L"v1.2.1"),
+            label(L"v1.2.2"),
             "isolated mode prevents manual and automatic update work");
     view.face = Face::Gadget;
     for (bool compact : {false, true}) {

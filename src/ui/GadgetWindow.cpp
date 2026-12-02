@@ -55,8 +55,9 @@ LRESULT GadgetWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
         else if (wp == reorderTimer && animating)
             settings.animationFrame(steadyMillis());
         else if (wp == spinTimer) {
-            model.view.spin = std::fmod(model.view.spin + 14.4f, 360.0f);
-            if (hoverBar.visible()) updateHoverBar();
+            model.view.spin = std::fmod(model.view.spin + 12.f, 360.0f);
+            if (model.view.face == Face::Settings) arrange();
+            else if (hoverBar.visible()) updateHoverBar();
         } else if (wp == hoverTimer) {
             if (hoverCheckPending) {
                 cancelHoverCheck();
@@ -87,6 +88,17 @@ LRESULT GadgetWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
         updateTray();
         return 0;
     }
+    case WM_SETCURSOR:
+        if (reinterpret_cast<HWND>(wp) == hwnd && LOWORD(lp) == HTCLIENT) {
+            POINT p{};
+            GetCursorPos(&p);
+            ScreenToClient(hwnd, &p);
+            const auto a = layout.hit(dips(p.x), dips(p.y)).action;
+            SetCursor(LoadCursorW(nullptr, a == Action::ReorderAccount ? IDC_SIZEALL :
+                a == Action::Surface || a == Action::Detail ? IDC_ARROW : IDC_HAND));
+            return TRUE;
+        }
+        break;
     case WM_MOUSEHWHEEL:
         if (model.view.face != Face::Gadget || !model.config.compact) return 0;
         [[fallthrough]];
@@ -115,6 +127,7 @@ LRESULT GadgetWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
                 dips(GET_Y_LPARAM(lp)) - layout.cards.at(pressed.index).y - model.view.reorder.offset(pressed.index);
         GetWindowRect(hwnd, &atPress);
         SetCapture(hwnd);
+        updatePointer(pressed);
         return 0;
     case WM_CONTEXTMENU:
         if (!captured) {

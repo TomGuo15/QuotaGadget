@@ -80,8 +80,8 @@ Layout buildTooltipLayout(std::wstring_view text, bool light, float maxWidth, fl
         auto& item = result.items.emplace_back();
         item.mark = Mark::Text;
         item.ink = start == 0 ? Ink::Primary : Ink::SecondaryText;
-        item.size = start == 0 ? 12.0f : 11.5f;
-        item.bold = start == 0;
+        item.bold = start == 0 && end != text.npos;
+        item.size = item.bold ? 12.0f : 11.5f;
         item.text = line;
         item.rect.w = measure(item, 65536, context).width;
         widest = std::max(widest, item.rect.w);

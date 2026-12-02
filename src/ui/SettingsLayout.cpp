@@ -2,72 +2,119 @@
 #include "core/Version.h"
 
 namespace qg {
-
 namespace {
-std::wstring footerText(const View& v) {
-    if (!v.cliUpdateAvailable) return std::wstring(appVersionWide);
-    std::wstring_view status = v.cliUpdateStatus;
-    if (v.updatingClis) status = L"Checking…";
-    else if (status.empty()) status = L"Update";
-    else if (status == L"CLIs up to date") status = L"Up to date";
-    else if (status == L"Run installer to update") status = L"Run installer";
-    else if (status == L"Move to Applications to update") status = L"Move to Applications";
-    else if (status.ends_with(L"check failed")) status = L"Check failed";
-    return joinText({appVersionWide, L" · ", status});
-}
-
 struct SettingsBuilder : Builder {
     const AppConfig& cfg;
     const View& v;
     SettingsBuilder(const AppConfig& config, const View& view) : Builder(view.light), cfg(config), v(view) {}
+    bool over(Action a, int i = -1) const { return v.hoveredAction == a && v.hoveredIndex == i; }
+    bool down(Action a, int i = -1) const { return v.pressedAction == a && v.pressedIndex == i; }
+    void pill(Rect r, Action a, bool enabled = true) {
+        add(Mark::Box, r, enabled && over(a) ? Ink::Elevated : Ink::Tonal, r.h / 2).opacity =
+            enabled && down(a) ? .65f : 1.f;
+    }
+    void button(Rect r, const wchar_t* label, Action a, bool enabled = true) {
+        pill(r, a, enabled);
+        text(r, label, 11, enabled ? Ink::Primary : Ink::Secondary, true, Align::Center);
+        if (enabled) region(r, a);
+    }
+    void destructive(Rect r, Action a, int index = -1) {
+        const bool hot = over(a, index);
+        if (hot) {
+            auto& bg = add(Mark::Box, r, Ink::Primary, 6);
+            bg.rgb = 0xef4444;
+            bg.opacity = down(a, index) ? .24f : a == Action::Remove ? .14f : .12f;
+        }
+        auto& glyph = a == Action::Remove ? add(Mark::Close, r, Ink::Secondary) :
+                                            text(r, L"Quit", 11, Ink::SecondaryText, false, Align::Center);
+        if (hot) glyph.rgb = v.light ? 0xdc2626 : 0xf87171;
+        region(r, a, a == Action::Remove ? L"Remove account" : L"", index);
+    }
     void accountRow(int i, bool lifted) {
         const auto& row = cfg.rows[static_cast<size_t>(i)];
         auto r = out.cards[static_cast<size_t>(i)];
         r.y += v.reorder.offset(i);
+        const bool hot = over(Action::ReorderAccount, i);
         if (lifted) add(Mark::Shadow, r, Ink::Elevated, 8);
-        box(r, lifted ? Ink::Elevated : Ink::Tonal, 8);
-        add(Mark::Grip, {20, r.y + 6, 16, 22}, Ink::Secondary);
+        box(r, lifted || hot ? Ink::Elevated : Ink::Tonal, 8);
+        add(Mark::Grip, {20, r.y + 6, 16, 22}, hot ? Ink::Primary : Ink::Secondary);
         add(providerMark(row.account.provider), {43, r.y + 9, 16, 16});
-        text({67, r.y, 169, 34}, utf8ToWide(shortAccountLabel(cfg.rows, static_cast<size_t>(i))), 12, Ink::Primary,
-             true);
+        text({67, r.y, 169, 34}, utf8ToWide(shortAccountLabel(cfg.rows, static_cast<size_t>(i))), 12, Ink::Primary, true);
         region(r, Action::ReorderAccount, {}, i);
-        Rect remove{240, r.y + 4, 28, 26};
-        add(Mark::Close, remove, Ink::Secondary);
-        region(remove, Action::Remove, L"Remove account", i);
+        destructive({240, r.y + 4, 28, 26}, Action::Remove, i);
     }
     void themeRow(float y) {
         struct ThemeChoice { const wchar_t* name; Action action; };
         static constexpr ThemeChoice choices[] = {
             {L"Auto", Action::ThemeAuto}, {L"Dark", Action::ThemeDark}, {L"Light", Action::ThemeLight},
         };
-        const auto selected = cfg.theme == "dark" ? Action::ThemeDark :
-                              cfg.theme == "light" ? Action::ThemeLight : Action::ThemeAuto;
-        text({16, y, 62, 34}, L"Theme");
-        Rect group{101, y + 4, 171, 26};
-        box(group, Ink::Tonal, 8);
-        const float width = (group.w - 5) / std::size(choices);
-        for (size_t j = 0; j < std::size(choices); ++j) {
-            Rect r{group.x + 2 + static_cast<float>(j) * width, group.y + 2, width, 22};
-            const bool chosen = choices[j].action == selected;
+        const auto selected = cfg.theme == "dark" ? Action::ThemeDark : cfg.theme == "light" ? Action::ThemeLight : Action::ThemeAuto;
+        text({26, y, 62, 34}, L"Theme");
+        box({101, y + 4, 166, 26}, Ink::Track, 8);
+        float x = 103;
+        for (auto [name, action] : choices) {
+            Rect r{x, y + 6, 54, 22};
+            const bool chosen = action == selected;
             if (chosen) box(r, Ink::Elevated, 6);
-            text(r, choices[j].name, 11, chosen ? Ink::Primary : Ink::SecondaryText, chosen, Align::Center);
-            region(r, choices[j].action);
+            if (over(action)) add(Mark::Box, r, Ink::Primary, 6).opacity = down(action) ? .14f : .06f;
+            text(r, name, 11, chosen || over(action) ? Ink::Primary : Ink::SecondaryText, chosen, Align::Center);
+            region(r, action);
+            x += r.w;
         }
     }
     void preference(float y, const wchar_t* label, bool on, Action action) {
-        text({16, y, 208, 34}, label);
-        box({240, y + 8, 32, 18}, on ? Ink::Accent : Ink::Track, 9);
-        box({on ? 256.0f : 243.0f, y + 11, 12, 12}, on && !v.light ? Ink::DarkInk : Ink::White, 6);
-        box({16, y + 33, 256, 1}, Ink::Divider);
-        region({16, y, 256, 34}, action);
+        box({26, y, 234, 1}, Ink::Divider);
+        if (over(action)) add(Mark::Box, {17, y + 2, 252, 30}, Ink::Primary, 8).opacity = .05f;
+        text({26, y, 200, 34}, label);
+        box({240, y + 8, 31, 18}, on ? Ink::Accent : Ink::Track, 9);
+        const float width = down(action) ? 15.f : 12.f;
+        box({on ? 268 - width : 243.f, y + 11, width, 12}, on && !v.light ? Ink::DarkInk : Ink::White, 6);
+        region({14, y, 258, 34}, action);
     }
-    void button(Rect rect, const wchar_t* label, Action action, bool enabled = true) {
-        chip(rect, label, enabled ? Ink::Primary : Ink::Secondary);
-        if (enabled) region(rect, action);
+    void statusRow(float y) {
+        box({14, y, 258, 31}, Ink::Tonal, 8);
+        if (!v.signingIn) {
+            text({22, y, 242, 31}, v.status, 11, Ink::SecondaryText);
+            return;
+        }
+        add(Mark::Refresh, {19, y, 20, 31}, Ink::Secondary).angle = v.spin;
+        const auto label = v.status == L"Cancelling sign-in…" ? v.status.c_str() :
+            v.signingInProvider == ProviderKind::Claude ? L"Signing in to Claude…" :
+            v.signingInProvider == ProviderKind::Antigravity ? L"Adding Antigravity…" : L"Signing in to Codex…";
+        text({44, y, 162, 31}, label, 11, Ink::SecondaryText);
+        button({210, y + 3, 58, 25}, L"Cancel", Action::Cancel);
+    }
+    void updatePill(float y) {
+        constexpr Action action = Action::UpdateClis;
+        const auto& status = v.cliUpdateStatus;
+        const bool result = v.manualUpdateFeedback && !v.updatingClis;
+        const bool retry = result && (status.find(L"failed") != status.npos || status.starts_with(L"Failed") ||
+            status.starts_with(L"Run installer") || status.starts_with(L"Move to Applications"));
+        const bool busy = v.manualUpdateFeedback && v.updatingClis;
+        Rect r{64, y, busy || result ? 96.f : 67.f, 24};
+        if (result) {
+            auto& bg = add(Mark::Box, r, Ink::Primary, 12);
+            bg.rgb = retry ? 0xf59e0b : 0x10b981;
+            bg.opacity = down(action) ? .30f : over(action) ? .20f : .14f;
+        } else pill(r, action, !v.updatingClis);
+        const bool refresh = !result || retry;
+        if (refresh) {
+            add(Mark::Refresh, {r.x + 6, y, 16, 24}, Ink::Secondary).angle = busy ? v.spin : 0;
+            r.x += 25;
+        }
+        const auto label = busy ? L"Checking…" : !result ? L"Check" : retry ? L"Retry" :
+            status.starts_with(L"Updated ") ? L"✓ Updated" : L"✓ Up to date";
+        auto& title = text({r.x, y, r.w - (refresh ? 25 : 0), 24}, label, 11, Ink::SecondaryText, false,
+                           refresh ? Align::Left : Align::Center);
+        if (result) title.rgb = retry ? (v.light ? 0x92400e : 0xfbbf24) : (v.light ? 0x059669 : 0x34d399);
+        if (!v.updatingClis) region({64, y, r.w, 24}, action, L"Check for updates");
     }
     void settings() {
-        text({16, 10, 150, 29}, L"Settings", 20, Ink::Primary, true);
-        button({220, 12, 52, 25}, L"Done", Action::Done);
+        Rect back{14, 10, 28, 28};
+        if (over(Action::Done)) add(Mark::Box, back, v.light ? Ink::Tonal : Ink::Elevated, 9).opacity = down(Action::Done) ? .65f : 1.f;
+        add(Mark::Back, back, over(Action::Done) ? Ink::Primary : Ink::Secondary);
+        region(back, Action::Done, L"Back");
+        text({46, 10, 180, 28}, L"Settings", 20, Ink::Primary, true);
         clipped = true;
         float y = 50;
         const int lifted = v.reorder.lifted(), count = static_cast<int>(cfg.rows.size());
@@ -82,52 +129,34 @@ struct SettingsBuilder : Builder {
             y += 22;
         } else y -= ReorderState::pitch - ReorderState::height;
         y += 6;
+        button({14, y, 82, 27}, L"+ Codex", Action::AddCodex, !v.signingIn);
+        button({102, y, 82, 27}, L"+ Claude", Action::AddClaude, !v.signingIn);
         const bool hasAg = cfg.hasAntigravity();
-        struct AddButton { float width; const wchar_t* label; Action action; };
-        static constexpr AddButton buttons[] = {
-            {69, L"+ Codex", Action::AddCodex}, {74, L"+ Claude", Action::AddClaude},
-            {103, L"+ Antigravity", Action::AddAntigravity},
-        };
-        float x = 14;
-        for (const auto& add : buttons) {
-            const bool alreadyAdded = add.action == Action::AddAntigravity && hasAg;
-            button({x, y, add.width, 27}, alreadyAdded ? L"Antigravity ✓" : add.label, add.action,
-                   !v.signingIn && !alreadyAdded);
-            x += add.width + 6;
-        }
+        button({190, y, 82, 27}, hasAg ? L"✓ Antigravity" : L"+ Antigravity", Action::AddAntigravity, !v.signingIn && !hasAg);
         y += 27;
         if (v.signingIn || !v.status.empty()) {
-            y += 4;
-            const std::wstring_view status = v.status.empty() ? L"Signing in…" : std::wstring_view(v.status);
-            text({16, y, v.signingIn ? 186.f : 250.f, 27}, status, 11, Ink::SecondaryText);
-            if (v.signingIn) button({214, y, 58, 25}, L"Cancel", Action::Cancel);
-            y += 27;
+            statusRow(y + 6);
+            y += 37;
         }
         y += 12;
 #ifdef __APPLE__
         constexpr auto startupLabel = L"Launch at login";
+        constexpr int rows = 3;
 #else
         constexpr auto startupLabel = L"Start with Windows";
-        preference(y, L"Always on top", cfg.alwaysOnTop, Action::AlwaysOnTop);
-        y += 34;
+        constexpr int rows = 4;
 #endif
-        preference(y, startupLabel, cfg.launchAtStartup, Action::ToggleStartup);
-        y += 34;
-        preference(y, L"Auto-update", cfg.autoUpdateClis, Action::AutoUpdateClis);
-        y += 34;
+        box({14, y, 258, rows * 34}, Ink::Tonal, 10);
         themeRow(y);
-        y += 34 + 14;
-#ifdef __APPLE__
-        Rect update{16, y, 202, 24}, quit{226, y, 46, 24};
-#else
-        Rect update{16, y, 162, 24}, hide{184, y, 40, 24}, quit{230, y, 42, 24};
-        text(hide, L"Hide", 11, Ink::SecondaryText, false, Align::Right);
-        region(hide, Action::Hide);
+#ifndef __APPLE__
+        preference(y += 34, L"Always on top", cfg.alwaysOnTop, Action::AlwaysOnTop);
 #endif
-        text(update, footerText(v), 11, Ink::SecondaryText);
-        if (v.cliUpdateAvailable && !v.updatingClis) region(update, Action::UpdateClis);
-        text(quit, L"Quit", 11, Ink::SecondaryText, false, Align::Right);
-        region(quit, Action::Quit);
+        preference(y += 34, startupLabel, cfg.launchAtStartup, Action::ToggleStartup);
+        preference(y += 34, L"Auto-update", cfg.autoUpdateClis, Action::AutoUpdateClis);
+        y += 46;
+        text({16, y, 46, 24}, appVersionWide, 11, Ink::SecondaryText);
+        if (v.cliUpdateAvailable) updatePill(y);
+        destructive({226, y, 44, 24}, Action::Quit);
         vertical(44, y + 38, v);
     }
 };

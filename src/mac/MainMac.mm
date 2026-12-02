@@ -117,6 +117,8 @@ void hideChild(NSPanel* p) {
 - (void)mouseMoved:(NSEvent*)event { (void)event; [app pointerChanged]; }
 - (void)mouseExited:(NSEvent*)event {
     (void)event;
+    [NSCursor.arrowCursor set];
+    if (app->model->view.face == Face::Settings) { [app pointerChanged]; return; }
     // Let the pointer cross between the attached toolbar and the card.
     [app performSelector:@selector(pointerChanged) withObject:nil afterDelay:0.08];
 }
@@ -139,6 +141,7 @@ void hideChild(NSPanel* p) {
         owner->model->view.reorder.begin(owner->model->config.rows.size(), i);
         [owner animate];
     }
+    [owner pointerChanged];
 }
 - (void)mouseDragged:(NSEvent*)event {
     auto owner = app;
@@ -146,10 +149,13 @@ void hideChild(NSPanel* p) {
         NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
         owner->model->view.reorder.move(p.y - drawing->cards.front().y, grab, steadyMillis());
         [owner arrange];
-    }
+    } else [owner pointerChanged];
 }
 - (void)mouseUp:(NSEvent*)event {
     auto owner = app;
+    const Hit down = pressed;
+    pressed = {};
+    [owner pointerChanged];
     auto& drag = owner->model->view.reorder;
     if (drag.dragging()) {
         owner->model->commitAccountReorder(steadyMillis());
@@ -157,9 +163,8 @@ void hideChild(NSPanel* p) {
     } else {
         const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
         const Hit hit = drawing->hit(p.x, p.y);
-        if (hit.action == pressed.action && hit.index == pressed.index) [owner activate:hit];
+        if (hit.action == down.action && hit.index == down.index) [owner activate:hit];
     }
-    pressed = {};
 }
 - (void)cancelOperation:(id)sender {
     (void)sender;
@@ -169,6 +174,9 @@ void hideChild(NSPanel* p) {
         pressed = {};
         [owner animate];
         [owner arrange];
+    } else if (pressed.action != Action::Surface) {
+        pressed = {};
+        [owner pointerChanged];
     } else if (owner->model->view.face == Face::Settings) [owner activate:{Action::Done, -1, {}}];
     else [owner closeCard];
 }
@@ -256,7 +264,10 @@ void hideChild(NSPanel* p) {
     if (animation) return;
     animation = [NSTimer timerWithTimeInterval:1./30 repeats:YES block:^(NSTimer* t) {
         bool moving = self->model->view.reorder.advance(steadyMillis());
-        bool spinning = self->barPanel.visible && !self->jobs.empty();
+        bool spinning = self->model->view.signingIn || self->model->view.updatingClis ||
+            std::any_of(self->jobs.begin(), self->jobs.end(), [](const auto& job) {
+                return std::holds_alternative<FetchResult>(job->result);
+            });
         self->model->view.spin = spinning ? std::fmod(self->model->view.spin + 12.f, 360.f) : 0;
         if (!moving && !spinning) {
             [t invalidate];
@@ -306,19 +317,21 @@ void hideChild(NSPanel* p) {
     const bool inside = NSPointInRect(inCard, card.bounds);
     const bool inBar = barPanel.visible && NSPointInRect(mouse, barPanel.frame);
     const auto hit = inside ? layout.hit(inCard.x, inCard.y) : Hit{};
-    card.toolTip = hit.action == Action::UpdateClis && !state.cliUpdateStatus.empty() ? stringValue(state.cliUpdateStatus) : nil;
-    const int hovered = hit.action == Action::Detail ? hit.index : -1;
-    if (state.hoveredRow != hovered) {
-        state.hoveredRow = hovered;
+    const auto tip = hit.action == Action::UpdateClis && state.manualUpdateFeedback && !state.cliUpdateStatus.empty()
+        ? std::wstring_view(state.cliUpdateStatus) : hit.tip;
+    card.toolTip = tip.empty() ? nil : stringValue(tip);
+    if (state.setPointer(hit, card->pressed)) {
         layout = makeLayout(config, state);
         if (popover) layout.glass = false;
         card.needsDisplay = YES;
     }
     const NSRect owner = [card.window convertRectToScreen:[card convertRect:card.bounds toView:nil]];
     const NSRect work = card.window.screen.visibleFrame;
+    auto cursorAction = hit.action;
     if (state.face == Face::Gadget && !config.compact && (inside || inBar)) {
         const NSPoint p = [bar convertPoint:[barPanel convertPointFromScreen:mouse] fromView:nil];
         auto action = inBar ? toolbar.hit(p.x, p.y).action : Action::Surface;
+        if (inBar) cursorAction = action;
         toolbar = makeHoverBarLayout(state.light, true, config.compact, state.spin, action);
         NSRect r = NSMakeRect(std::clamp(NSMaxX(owner) - toolbar.width, NSMinX(work), NSMaxX(work) - toolbar.width),
                               std::max(NSMinY(work), NSMinY(owner) - toolbar.height), toolbar.width, toolbar.height);
@@ -326,8 +339,14 @@ void hideChild(NSPanel* p) {
         if (!barPanel.parentWindow) [card.window addChildWindow:barPanel ordered:NSWindowAbove];
         [barPanel orderFront:nil];
         bar.needsDisplay = YES;
-        if (!jobs.empty() && !animation) [self animate];
     } else hideChild(barPanel);
+    if (state.reorder.dragging()) [NSCursor.closedHandCursor set];
+    else if (inside || inBar) {
+        NSCursor* cursor = cursorAction == Action::ReorderAccount ? NSCursor.openHandCursor :
+            cursorAction == Action::Surface || cursorAction == Action::Detail ? NSCursor.arrowCursor : NSCursor.pointingHandCursor;
+        [cursor set];
+    }
+    const int hovered = state.hoveredRow;
     if (hovered >= 0 && static_cast<size_t>(hovered) < config.rows.size()) {
         detail = makeMacTooltipLayout(formatAccountTooltip(config.rows[hovered], state.now), state.light,
                                       NSWidth(work), NSHeight(work));
@@ -353,7 +372,9 @@ void hideChild(NSPanel* p) {
 - (void)popoverDidClose:(NSNotification*)notification {
     (void)notification;
     model->view.reorder.clear();
-    model->view.hoveredRow = -1;
+    card->pressed = {};
+    model->view.setPointer({});
+    model->view.manualUpdateFeedback = false;
     [self hideQuickMenu];
     hideChild(tooltip);
     hideChild(barPanel);
@@ -423,8 +444,7 @@ void hideChild(NSPanel* p) {
         [[fallthrough]];
     case Action::Settings:
     case Action::Done:
-        model->view.face = hit.action == Action::Settings ? Face::Settings : Face::Gadget;
-        model->view.scroll = 0;
+        model->view.setFace(hit.action == Action::Settings ? Face::Settings : Face::Gadget);
         model->view.reorder.clear();
         [self showCard];
         break;

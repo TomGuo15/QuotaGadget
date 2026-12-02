@@ -2,6 +2,25 @@
 
 namespace qg {
 
+bool View::setPointer(Hit target, Hit down) {
+    if (target.action != down.action || target.index != down.index) down = {};
+    const int row = face == Face::Gadget && target.action == Action::Detail ? target.index : -1;
+    if (hoveredAction == target.action && hoveredIndex == target.index && hoveredRow == row &&
+        pressedAction == down.action && pressedIndex == down.index) return false;
+    hoveredAction = target.action;
+    hoveredIndex = target.index;
+    hoveredRow = row;
+    pressedAction = down.action;
+    pressedIndex = down.index;
+    return true;
+}
+void View::setFace(Face next) {
+    if (face != next) manualUpdateFeedback = false;
+    face = next;
+    scroll = 0;
+    setPointer({});
+}
+
 Item::Item() = default;
 Item::Item(const Item&) = default;
 Item::Item(Item&&) noexcept = default;
@@ -47,10 +66,6 @@ void Builder::region(Rect r, Action action, std::wstring_view tip, int i) {
 void Builder::control(Rect r, Mark m, Action a, const wchar_t* tip, float angle) {
     add(m, r, Ink::Secondary).angle = angle;
     region(r, a, tip);
-}
-void Builder::chip(Rect r, std::wstring_view name, Ink ink) {
-    box(r, Ink::Tonal, r.h / 2);
-    text(r, name, 10.5f, ink, true, Align::Center);
 }
 void Builder::vertical(float clipTop, float contentHeight, const View& v) {
     out.height = std::min(contentHeight, std::max(94.0f, v.maxHeight));

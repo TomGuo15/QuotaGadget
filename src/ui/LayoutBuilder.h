@@ -17,7 +17,6 @@ struct Builder {
                Align align = Align::Left);
     void region(Rect rect, Action action, std::wstring_view tip = {}, int index = -1);
     void control(Rect rect, Mark mark, Action action, const wchar_t* tip, float angle = 0);
-    void chip(Rect rect, std::wstring_view name, Ink ink = Ink::Primary);
     void vertical(float clipTop, float contentHeight, const View& view);
 };
 

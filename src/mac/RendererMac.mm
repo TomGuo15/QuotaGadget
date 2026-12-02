@@ -142,6 +142,11 @@ void drawGlyph(CGContextRef context, const Item& item) {
     CGContextSetLineJoin(context, kCGLineJoinRound);
     CGContextSetLineWidth(context, 1.5);
     switch (item.mark) {
+    case Mark::Back:
+        CGContextMoveToPoint(context, 1.8, -4.5);
+        CGContextAddLineToPoint(context, -2.6, 0);
+        CGContextAddLineToPoint(context, 1.8, 4.5);
+        break;
     case Mark::Close:
         CGContextMoveToPoint(context, -3, -3);
         CGContextAddLineToPoint(context, 3, 3);

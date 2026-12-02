@@ -53,7 +53,7 @@ int numberOrder(std::string_view a, std::string_view b) {
 }
 const wchar_t* name(ProviderKind provider) {
     if (provider == ProviderKind::Codex) return L"Codex";
-    return provider == ProviderKind::Claude ? L"Claude" : L"agy";
+    return provider == ProviderKind::Claude ? L"Claude" : L"Antigravity";
 }
 } // namespace
 namespace cliUpdate {

@@ -6,6 +6,8 @@ namespace qg {
 
 void GadgetWindow::releasePointer() {
     captured = false;
+    pressed = {};
+    model.view.setPointer({});
     moved = false;
     if (GetCapture() == hwnd) ReleaseCapture();
     if (model.view.hovered) {
@@ -15,13 +17,11 @@ void GadgetWindow::releasePointer() {
 }
 void GadgetWindow::clearTip() {
     tooltip.hide();
-    setHoveredRow(-1);
+    updatePointer({});
 }
 
-void GadgetWindow::setHoveredRow(int row) {
-    if (model.view.hoveredRow == row) return;
-    model.view.hoveredRow = row;
-    arrange();
+void GadgetWindow::updatePointer(Hit target) {
+    if (model.view.setPointer(target, captured ? pressed : Hit{})) arrange();
 }
 
 void GadgetWindow::hover(LPARAM point, const Hit& target) {
@@ -35,7 +35,7 @@ void GadgetWindow::hover(LPARAM point, const Hit& target) {
             placement = model.config.compact ? TooltipPlacement::HorizontalBar : TooltipPlacement::SideWing;
         tooltip.show(hwnd, anchor, dpi, model.view.light, formatAccountTooltip(row, model.view.now), placement);
     } else {
-        const auto text = target.action == Action::UpdateClis ? std::wstring_view(model.view.cliUpdateStatus) : target.tip;
+        const auto text = target.action == Action::UpdateClis && model.view.manualUpdateFeedback && !model.view.cliUpdateStatus.empty() ? std::wstring_view(model.view.cliUpdateStatus) : target.tip;
         tooltip.show(hwnd, anchor, dpi, model.view.light, text);
     }
 }
@@ -82,13 +82,15 @@ void GadgetWindow::mouseMove(LPARAM lp) {
         cancelHoverCheck();
         if (showsHoverControls()) updateHoverBar();
         const auto target = hit(lp);
-        setHoveredRow(model.view.face == Face::Gadget && target.action == Action::Detail ? target.index : -1);
+        updatePointer(target);
         if (tooltip.visible()) hover(lp, target);
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd, HOVER_DEFAULT};
         if (!tooltip.visible()) track.dwFlags |= TME_HOVER;
         TrackMouseEvent(&track);
         return;
     }
+    updatePointer(hit(lp));
+    if (!movable(pressed.action) && pressed.action != Action::ReorderAccount) return;
     POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
     ClientToScreen(hwnd, &p);
     if (!moved && (std::abs(dips(p.x - start.x)) > 4 || std::abs(dips(p.y - start.y)) > 4)) {
@@ -120,6 +122,7 @@ void GadgetWindow::mouseUp(LPARAM lp) {
     releasePointer();
     hoverBarLeave();
     if (click) activate(released);
+    model.view.setPointer(hit(lp));
     arrange();
     if (savePosition) {
         RECT r{};

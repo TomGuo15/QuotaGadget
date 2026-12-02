@@ -32,10 +32,21 @@ enum class Action {
     Quit
 };
 
+struct Hit {
+    Action action = Action::Surface;
+    int index = -1;
+    std::wstring_view tip;
+};
+
 struct View {
     Face face = Face::Gadget;
     bool light = false, signingIn = false, hovered = false;
-    int hoveredRow = -1;
+    Action hoveredAction = Action::Surface, pressedAction = Action::Surface;
+    int hoveredIndex = -1, pressedIndex = -1, hoveredRow = -1;
+    bool setPointer(Hit target, Hit down = {});
+    void setFace(Face next);
+    ProviderKind signingInProvider = ProviderKind::Codex;
+    bool manualUpdateFeedback = false;
     std::wstring status;
     std::wstring cliUpdateStatus;
     bool updatingClis = false, cliUpdateAvailable = true;
@@ -46,11 +57,6 @@ struct View {
 struct Rect {
     float x{}, y{}, w{}, h{};
     bool contains(float px, float py) const;
-};
-struct Hit {
-    Action action = Action::Surface;
-    int index = -1;
-    std::wstring_view tip;
 };
 enum class Mark {
     Box,
@@ -64,6 +70,7 @@ enum class Mark {
     Collapse,
     Expand,
     Close,
+    Back,
     Grip,
     TrayDark,
     TrayLight,

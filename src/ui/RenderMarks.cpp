@@ -13,7 +13,10 @@ void drawGlyph(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1SolidColor
     auto line = [&](float x1, float y1, float x2, float y2, float thickness = 1.5f) {
         target->DrawLine({x + x1, y + y1}, {x + x2, y + y2}, brush, thickness, stroke);
     };
-    if (e.mark == Mark::Close) {
+    if (e.mark == Mark::Back) {
+        line(1.8f, -4.5f, -2.6f, 0);
+        line(-2.6f, 0, 1.8f, 4.5f);
+    } else if (e.mark == Mark::Close) {
         line(-3, -3, 3, 3);
         line(-3, 3, 3, -3);
     } else if (e.mark == Mark::Collapse || e.mark == Mark::Expand) {

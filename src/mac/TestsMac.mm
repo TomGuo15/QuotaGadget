@@ -68,7 +68,7 @@ void checkPopoverControls() {
     [menuView mouseUp:click(menuView, settingsRow, NSEventTypeLeftMouseUp, 1)];
     if (app->menuPanel.visible || app->model->view.face != Face::Settings)
         throw std::runtime_error("Settings click did not activate and dismiss the menu");
-    const NSPoint done = NSMakePoint(240, 24);
+    const NSPoint done = NSMakePoint(28, 24);
     [surface mouseDown:click(surface, done, NSEventTypeLeftMouseDown, 1)];
     [surface mouseUp:click(surface, done, NSEventTypeLeftMouseUp, 1)];
     if (app->model->view.face != Face::Gadget || !app->jobs.empty())
@@ -91,7 +91,7 @@ void macPresentationTests() {
     const auto settings = makeSettingsLayout(config, {});
     if (std::any_of(settings.items.begin(), settings.items.end(), [](const Item& i) { return i.text == L"Close"; }))
         throw std::runtime_error("redundant Close in macOS Settings");
-    for (const auto* label : {L"Done", L"Launch at login", L"Auto-update", L"v1.2.1 · Update", L"Quit"})
+    for (const auto* label : {L"Settings", L"Launch at login", L"Auto-update", L"v1.2.2", L"Check", L"Quit"})
         if (std::none_of(settings.items.begin(), settings.items.end(), [&](const Item& i){ return i.text == label; }))
             throw std::runtime_error("macOS Settings labels");
     for (bool compact : {false, true}) {

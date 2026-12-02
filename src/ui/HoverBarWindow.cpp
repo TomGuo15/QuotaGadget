@@ -82,6 +82,13 @@ bool HoverBarWindow::paint(bool commit) {
 
 LRESULT HoverBarWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+    case WM_SETCURSOR: {
+        POINT p{};
+        GetCursorPos(&p);
+        ScreenToClient(window, &p);
+        SetCursor(LoadCursorW(nullptr, hit(MAKELPARAM(p.x, p.y)).action == Action::Surface ? IDC_ARROW : IDC_HAND));
+        return TRUE;
+    }
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_ERASEBKGND:

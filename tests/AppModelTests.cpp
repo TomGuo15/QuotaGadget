@@ -139,7 +139,7 @@ void signInAndCliUpdates() {
     const auto now = model.cliSchedule.fullDue;
     check(!model.prepareCliUpdate(false, now), "disabled automatic check stays idle when due");
     auto update = model.prepareCliUpdate(true, now);
-    check(update && update->checkApp && update->fullPass && update->targets == cliUpdate::all && model.view.updatingClis &&
+    check(update && update->checkApp && update->fullPass && update->targets == cliUpdate::all && model.view.updatingClis && model.view.manualUpdateFeedback &&
               !model.prepareCliUpdate(true, now),
           "manual update covers every CLI and prevents overlapping checks");
     update->success = true;
@@ -157,7 +157,7 @@ void signInAndCliUpdates() {
           "one toggle re-enables both automatic checks");
     check(!model.prepareCliUpdate(false, saved.cliUpdateRetryUtc - 1), "busy retry waits until its deadline");
     const auto due = model.prepareCliUpdate(false, saved.cliUpdateRetryUtc);
-    check(due && !due->fullPass && due->targets == cliUpdate::Targets{false, true, false},
+    check(due && !model.view.manualUpdateFeedback && !due->fullPass && due->targets == cliUpdate::Targets{false, true, false},
           "only the busy provider is checked on retry");
     work = *due;
     model.acceptWorkerResult(work, saved.cliUpdateRetryUtc);

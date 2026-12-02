@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <exception>
 #include <vector>
 
 namespace qg {
@@ -107,14 +108,17 @@ void saveTooltipPreview(Renderer& renderer, Surface& surface, const AppConfig& c
 int checkExplorerIcon(const wchar_t* executable, const wchar_t* output) {
     constexpr UINT side = 256;
     try {
+        const auto executablePath = normalizeFullPath(executable);
         ComPtr<IShellItemImageFactory> item;
-        check(SHCreateItemFromParsingName(executable, nullptr, IID_PPV_ARGS(&item)));
+        check(SHCreateItemFromParsingName(executablePath.c_str(), nullptr, IID_PPV_ARGS(&item)));
         UniqueHandle<HBITMAP, DeleteObject> image;
         check(item->GetImage({side, side}, SIIGBF_ICONONLY, &image.value));
         auto wic = imaging();
         ComPtr<IWICBitmap> bitmap;
         check(wic->CreateBitmapFromHBITMAP(image.value, nullptr, WICBitmapUsePremultipliedAlpha, &bitmap));
-        writePng(wic.Get(), bitmap.Get(), output, 96);
+        const auto outputPath = normalizeFullPath(output);
+        createDirectories(parentPath(outputPath));
+        writePng(wic.Get(), bitmap.Get(), outputPath, 96);
         UINT width{}, height{};
         check(bitmap->GetSize(&width, &height));
         if (width != side || height != side) {
@@ -140,8 +144,10 @@ int checkExplorerIcon(const wchar_t* executable, const wchar_t* output) {
     } catch (Failure failure) {
         std::fprintf(stderr, "FAIL Explorer icon extraction or PNG export (HRESULT 0x%08lX)\n",
                      static_cast<unsigned long>(failure.hr));
-        return 1;
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "FAIL Explorer icon extraction or PNG export (%s)\n", error.what());
     }
+    return 1;
 }
 
 Layout makeIconSheetLayout() {

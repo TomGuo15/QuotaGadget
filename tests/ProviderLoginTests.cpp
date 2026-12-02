@@ -46,14 +46,6 @@ if ($ready.method -ne 'initialized' -or $request.id -ne 2 -or $request.method -n
           "read rate limits over the isolated Codex CLI's JSON-RPC pipes");
     check(!provider::fetchCodexCli({ProviderKind::Codex, (t.dir / L".codex").native()}, t.dir, {}),
           "refuse to start a read for the default Codex profile");
-    AccountSpec b{ProviderKind::Claude, a.profileDir};
-    writeFileAtomic(joinPath(b.profileDir, L".claude.json"),
-                    R"({"oauthAccount":{"emailAddress":"test@work.dev"}})");
-    writeFileAtomic(joinPath(b.profileDir, L".credentials.json"), "\xef\xbb\xbf{}");
-    auto unavailable = fetchQuota(b, t.dir, false, {});
-    check(unavailable.windows.empty() && !unavailable.error.empty() && unavailable.email == "test@work.dev" &&
-              localEmail(b, t.dir) == unavailable.email,
-          "identity retained on unavailable quota");
     writeFileAtomic(fake, "@echo off\r\necho ready>running.txt\r\n\"%SystemRoot%\\System32\\ping.exe\" -n 20 "
                           "127.0.0.1 >nul\r\necho late>finished.txt\r\n");
     bool signedIn = true;

@@ -131,161 +131,98 @@ AccountQuota provider::parseUsage(ProviderKind p, const Json& j) {
     AccountQuota q;
     if (p == ProviderKind::Codex)
         parseCodexUsage(q, j);
-    else if (p == ProviderKind::Claude)
-        parseClaudeUsage(q, j);
-    else
+    else if (p == ProviderKind::Antigravity)
         parseAntigravityUsage(q, j);
     orderQuotaWindows(q);
     if (q.windows.empty()) q.error = "Quota unavailable";
     return q;
 }
-void provider::readIdentity(ProviderKind p, const Json& auth, const Json& metadata, AccountQuota& q) {
-    if (p == ProviderKind::Codex)
-        readCodexIdentity(auth, q);
-    else if (p == ProviderKind::Claude)
-        readClaudeIdentity(auth, metadata, q);
-}
 namespace {
-using provider::integer;
 using provider::parseFileBytes;
-using provider::Reply;
-const wchar_t* credential(ProviderKind p) {
-    return p == ProviderKind::Codex ? L"auth.json" : L".credentials.json";
-}
-std::wstring checkedCredentialPath(const AccountSpec& a, bool owned) {
-    if (!owned && !isDefaultProfile(a)) return {};
-    auto path = joinPath(a.profileDir, credential(a.provider));
+std::wstring checkedCodexPath(const AccountSpec& a, bool owned) {
+    if (a.provider != ProviderKind::Codex || (!owned && !isDefaultProfile(a))) return {};
+    auto path = joinPath(a.profileDir, L"auth.json");
     if (owned && !isSafeIsolatedPath(path)) return {};
     return path;
 }
 
-Json readOptionalJsonFile(const std::wstring& path, bool checkIsolated = false) {
-    try {
-        if (checkIsolated && !isSafeIsolatedPath(path)) return {};
-        return provider::readJsonFile(path);
-    } catch (const std::exception&) {
-        return {};
-    }
-}
-Reply usageRequest(ProviderKind p, const Json& auth, CancelToken stop, provider::OAuthRequest send) {
-    return p == ProviderKind::Codex ? provider::codexUsageRequest(auth, stop, send, false)
-                                    : provider::claudeUsageRequest(auth, stop, send);
-}
-
-bool exchange(ProviderKind p, Json& auth, CancelToken stop, provider::OAuthRequest send) {
-    const bool codex = p == ProviderKind::Codex;
-    const auto section = codex ? "tokens" : "claudeAiOauth";
-    Json tokens = auth[section];
-    const auto key = codex ? "refresh_token" : "refreshToken";
-    if (tokens[key].stringView().empty()) return false;
+bool exchange(Json& auth, CancelToken stop, provider::OAuthRequest send) {
+    Json tokens = auth["tokens"];
+    if (tokens["refresh_token"].stringView().empty()) return false;
     Json form = Json::object();
     form.setString("grant_type", "refresh_token");
-    form.setString("client_id", codex ? "app_EMoamEEZ73f0CkXaXp7hrann" : "9d1c250a-e61b-44d9-88ed-5944d1962f5e");
-    form.set("refresh_token", tokens[key]);
-    auto res =
-        send(codex ? L"auth.openai.com" : L"platform.claude.com", codex ? L"/oauth/token" : L"/v1/oauth/token",
-             L"Content-Type: application/json", form.dump(), stop);
+    form.setString("client_id", "app_EMoamEEZ73f0CkXaXp7hrann");
+    form.set("refresh_token", tokens["refresh_token"]);
+    const auto res = send(L"auth.openai.com", L"/oauth/token", L"Content-Type: application/json", form.dump(), stop);
     const auto& result = res.data;
     if (!provider::visibleAscii(result["access_token"].stringView())) return false;
-    tokens.set(codex ? "access_token" : "accessToken", result["access_token"]);
-    if (!result["refresh_token"].stringView().empty()) tokens.set(key, result["refresh_token"]);
-    if (codex) {
-        if (result["id_token"].kind == Json::String) tokens.set("id_token", result["id_token"]);
-        auth.setString("last_refresh", formatIsoTimestamp(nowEpochSeconds()));
-    } else {
-        auto seconds = integer(result["expires_in"], INT32_MAX);
-        if (seconds >= 0) tokens.setNumber("expiresAt", static_cast<double>((nowEpochSeconds() + seconds) * 1000));
-    }
-    auth.set(section, std::move(tokens));
+    tokens.set("access_token", result["access_token"]);
+    if (!result["refresh_token"].stringView().empty()) tokens.set("refresh_token", result["refresh_token"]);
+    if (result["id_token"].kind == Json::String) tokens.set("id_token", result["id_token"]);
+    auth.setString("last_refresh", formatIsoTimestamp(nowEpochSeconds()));
+    auth.set("tokens", std::move(tokens));
     return true;
-}
-void identity(const AccountSpec& a, bool owned, const Json& auth, AccountQuota& q) {
-    Json metadata;
-    if (a.provider == ProviderKind::Claude) {
-        const auto meta = joinPath(owned ? a.profileDir : parentPath(a.profileDir), L".claude.json");
-        metadata = readOptionalJsonFile(meta, owned);
-    }
-    provider::readIdentity(a.provider, auth, metadata, q);
 }
 } // namespace
 AccountQuota provider::fetchOAuth(const AccountSpec& a, const std::wstring& home, CancelToken stop,
-                                  OAuthRequest send, ClaudeKeychainReader keychain) {
+                                  OAuthRequest send) {
     const bool owned = ownedProfilePath(home, a.profileDir);
-    const auto path = checkedCredentialPath(a, owned);
+    const auto path = checkedCodexPath(a, owned);
     if (path.empty()) return failed("Invalid profile");
-    const bool fromFile = fileExists(path);
-    std::string original;
-    Json auth;
-    if (fromFile) {
-        original = readFileBytes(path);
-        auth = parseFileBytes(original);
-    } else {
-        if (a.provider != ProviderKind::Claude) return failed("Sign in to load quota");
-        if (keychain) auth = keychain(owned ? a.profileDir : std::wstring{});
-        if (auth.kind != Json::Object) return owned ? failed("Sign in to load quota") : claudeDesktopHistory(stop);
-    }
-    auto response = usageRequest(a.provider, auth, stop, send);
-    // Leave Keychain-backed token rotation to the signing CLI.
-    if (response.status == 401 && owned && fromFile && !stop.stop_requested()) {
-        if (!exchange(a.provider, auth, stop, send)) return failed("Login expired — re-login");
+    if (!fileExists(path)) return failed("Sign in to load quota");
+    const auto original = readFileBytes(path);
+    auto auth = parseFileBytes(original);
+    auto response = codexUsageRequest(auth, stop, send, false);
+    if (response.status == 401 && owned && !stop.stop_requested()) {
+        if (!exchange(auth, stop, send)) return failed("Login expired — re-login");
         if (!ownedProfilePath(home, a.profileDir) || !isSafeIsolatedPath(path)) return failed("Invalid profile");
         const auto current = readFileBytes(path);
         if (current == original)
             writeFileAtomic(path, auth.dump());
         else
             auth = parseFileBytes(current);
-        response = usageRequest(a.provider, auth, stop, send);
+        response = codexUsageRequest(auth, stop, send, false);
     }
     if (response.status == 401) return failed("Login expired — re-login");
     if (response.status == 429) return failed("Rate limited — try again later");
     if (response.data.kind != Json::Object) return failed("Check login or connection");
     auto q = provider::parseUsage(a.provider, response.data);
-    if (a.provider == ProviderKind::Codex) loadCodexResetCredits(q, auth, stop, send);
-    identity(a, owned, auth, q);
+    loadCodexResetCredits(q, auth, stop, send);
+    readCodexIdentity(auth, q);
     return q;
 }
 std::string localEmail(const AccountSpec& a, const std::wstring& home) {
     if (a.provider == ProviderKind::Antigravity) return {};
     try {
-        const bool owned = ownedProfilePath(home, a.profileDir);
-        const auto path = checkedCredentialPath(a, owned);
-        if (path.empty()) return {};
+        if (a.provider == ProviderKind::Claude) {
+            if (!isDefaultProfile(a)) return {};
+            const auto path = joinPath(parentPath(a.profileDir), L".claude.json");
+            if (!isSafeIsolatedPath(path) || !fileExists(path)) return {};
+            return provider::address(provider::readJsonFile(path)["oauthAccount"]["emailAddress"]);
+        }
+        const auto path = checkedCodexPath(a, ownedProfilePath(home, a.profileDir));
+        if (path.empty() || !fileExists(path)) return {};
         AccountQuota q;
-        identity(a, owned, readOptionalJsonFile(path), q);
+        provider::readCodexIdentity(provider::readJsonFile(path), q);
         return q.email;
     } catch (const std::exception&) {
         return {};
-    }
-}
-bool provider::hasDefaultLogin(const AccountSpec& a) {
-    try {
-        if (a.provider == ProviderKind::Antigravity) return hasAntigravityDaemon();
-        if (!isDefaultProfile(a)) return false;
-#ifdef __APPLE__
-        if (a.provider == ProviderKind::Claude && !fileExists(joinPath(a.profileDir, credential(a.provider))))
-            return hasClaudeHistory() || hasDefaultClaudeKeychainItem();
-#endif
-        return fileExists(joinPath(a.profileDir, credential(a.provider))) ||
-               (a.provider == ProviderKind::Claude && hasClaudeHistory());
-    } catch (const std::exception&) {
-        return false;
     }
 }
 bool login(const AccountSpec& a, const std::wstring& home, CancelToken stop) {
     try {
         SrwLockGuard lock(providerGate(a.provider), stop);
         if (stop.stop_requested() || !lock) return false;
+        if (a.provider == ProviderKind::Claude) return false;
         const auto cli = provider::findProviderCli(a.provider);
         if (cli.empty()) return false;
         if (a.provider == ProviderKind::Antigravity)
             return a.profileDir.empty() && provider::authenticateAntigravity(cli, home, stop);
         if (!ownedProfilePath(home, a.profileDir)) return false;
         createDirectories(a.profileDir);
-        if (!ownedProfilePath(home, a.profileDir) ||
-            !isSafeIsolatedPath(joinPath(a.profileDir, credential(a.provider))))
+        if (!ownedProfilePath(home, a.profileDir) || !isSafeIsolatedPath(joinPath(a.profileDir, L"auth.json")))
             return false;
-        return a.provider == ProviderKind::Codex ? provider::signInCodex(cli, a.profileDir, stop)
-                                                 : provider::signInClaude(cli, a.profileDir, stop);
+        return provider::signInCodex(cli, a.profileDir, stop);
     } catch (const std::exception&) {
         return false;
     }
@@ -294,9 +231,13 @@ bool canImport(const AccountSpec& a, CancelToken stop) {
     try {
         SrwLockGuard lock(providerGate(a.provider), stop);
         if (stop.stop_requested() || !lock) return false;
-        if (a.provider != ProviderKind::Antigravity) return provider::hasDefaultLogin(a);
-        return provider::hasDefaultLogin(a) ||
-               (!provider::findProviderCli(a.provider).empty() && !provider::agyEmail().empty());
+        if (!isDefaultProfile(a)) return false;
+        if (a.provider == ProviderKind::Claude) return provider::hasClaudeDesktop();
+        if (a.provider == ProviderKind::Codex) return fileExists(joinPath(a.profileDir, L"auth.json"));
+        if (provider::hasAntigravityDesktop()) return true;
+        if (provider::findProviderCli(a.provider).empty()) return false;
+        const auto usage = Json::parse(provider::agyCommand(false, stop));
+        return usage["status"].stringView() == "SUCCESS" && usage["command"]["name"].stringView() == "usage";
     } catch (const std::exception&) {
         return false;
     }
@@ -309,18 +250,25 @@ AccountQuota fetchQuota(const AccountSpec& a, const std::wstring& home, bool man
     try {
         SrwLockGuard lock(providerGate(a.provider), stop);
         if (stop.stop_requested() || !lock) return failed("Refresh cancelled");
-        q = a.provider == ProviderKind::Antigravity ? provider::fetchAntigravity(manual, stop, provider::agyEmail)
-                                                    : provider::fetchOAuth(a, home, stop);
-        if (a.provider == ProviderKind::Codex && q.windows.empty() &&
-            (q.error == "Check login or connection" || q.error == "Quota unavailable")) {
-            if (auto fallback = provider::fetchCodexCli(a, home, stop)) q = std::move(*fallback);
+        if (a.provider == ProviderKind::Claude) {
+            if (!isDefaultProfile(a)) return failed("Invalid profile");
+            q = provider::claudeDesktopHistory(stop);
+            q.email = localEmail(a, home);
+        } else if (a.provider == ProviderKind::Antigravity) {
+            q = provider::fetchAntigravity(manual, stop);
+        } else {
+            q = provider::fetchOAuth(a, home, stop);
+            if (q.windows.empty() && (q.error == "Check login or connection" || q.error == "Quota unavailable")) {
+                if (auto fallback = provider::fetchCodexCli(a, home, stop)) q = std::move(*fallback);
+            }
         }
         if (stop.stop_requested()) return failed("Refresh cancelled");
         if (!q.fetchedEpoch && q.error.empty()) q.fetchedEpoch = nowEpochSeconds();
     } catch (const std::exception&) {
         q = failed("Check login or quota data");
     }
-    if (!q.error.empty() && q.email.empty() && !stop.stop_requested()) q.email = localEmail(a, home);
+    if (a.provider == ProviderKind::Codex && !q.error.empty() && q.email.empty() && !stop.stop_requested())
+        q.email = localEmail(a, home);
     return q;
 }
 

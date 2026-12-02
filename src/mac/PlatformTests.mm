@@ -1,11 +1,7 @@
 #include "platform/FileSystem.h"
-#include "platform/Http.h"
 #include "platform/Process.h"
-#include <arpa/inet.h>
 #include <cstdlib>
 #include <future>
-#include <poll.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -135,49 +131,10 @@ printf '%s\n' '{"id":2,"result":{"answer":42}}'
                 !matchesProcess(ProviderKind::Claude, joinPath(f.root, L"another/versions/2.1.0")),
             "recognize the installed Claude executable behind its launcher");
 }
-struct Socket {
-    int fd;
-    ~Socket() { if (fd >= 0) close(fd); }
-};
-void loopback() {
-    Socket server{socket(AF_INET, SOCK_STREAM, 0)};
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_len = sizeof(addr);
-    socklen_t size = sizeof(addr);
-    require(server.fd >= 0 && bind(server.fd, reinterpret_cast<sockaddr*>(&addr), size) == 0 &&
-                getsockname(server.fd, reinterpret_cast<sockaddr*>(&addr), &size) == 0 && listen(server.fd, 1) == 0,
-            "listen on ephemeral loopback port");
-    auto serve = std::async(std::launch::async, [&] {
-        pollfd ready{server.fd, POLLIN, 0};
-        if (poll(&ready, 1, 5000) <= 0) return false;
-        Socket client{accept(server.fd, nullptr, nullptr)};
-        if (client.fd < 0) return false;
-        const timeval wait{2, 0};
-        setsockopt(client.fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait));
-        int one = 1;
-        setsockopt(client.fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
-        std::string request;
-        char part[1024];
-        while (request.find("\r\n\r\n") == request.npos && request.size() < 8192) {
-            auto n = recv(client.fd, part, sizeof(part), 0);
-            if (n <= 0) return false;
-            request.append(part, static_cast<size_t>(n));
-        }
-        constexpr std::string_view reply = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
-                                           "Content-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}";
-        return send(client.fd, reply.data(), reply.size(), 0) == static_cast<ssize_t>(reply.size()) &&
-               request.starts_with("GET /fixture ");
-    });
-    auto response = loopbackRequest(ntohs(addr.sin_port), false, L"/fixture", L"", "", {});
-    require(serve.get() && response.status == 200 && response.data["ok"].flag(), "read local daemon JSON");
-}
 } // namespace
 void macPlatformTests() {
     Fixture fixture;
     filesAndFlags(fixture);
     childProcesses(fixture);
-    loopback();
 }
 } // namespace qg::test

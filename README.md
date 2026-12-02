@@ -58,7 +58,7 @@ Re-run either command anytime to upgrade in place (verified against `SHA256SUMS.
 
 ## Usage
 
-Existing local CLI and desktop logins are detected automatically on first launch. Add, remove, or reorder multiple accounts anytime in **Settings**.
+QuotaGadget discovers local accounts on first launch. In **Settings**, you can add multiple Codex accounts and one local account each for Claude Desktop and Antigravity Desktop. Both desktop apps work without installing a CLI. Open Claude Desktop to refresh its local usage history, or open Antigravity Desktop to refresh its quota through its local service.
 
 | Action | Windows | macOS |
 | --- | --- | --- |
@@ -69,7 +69,7 @@ Existing local CLI and desktop logins are detected automatically on first launch
 | **Move / Reorder** | Drag widget anywhere · Drag `⋮⋮` in **Settings** (`Esc` cancels) | Drag widget anywhere · Drag `⋮⋮` in **Settings** (`Esc` cancels) |
 | **Keep above other windows** | Toggle **Always on top** in **Settings** | Toggle **Always on top** in **Settings** |
 
-Configuration, cached quotas, and isolated profiles are stored locally in `%APPDATA%\QuotaGadget\` on Windows and `~/Library/Application Support/QuotaGadget/` on macOS. Imported default logins and Keychain items stay strictly read-only.
+Configuration, cached quotas, and isolated Codex profiles are stored locally in `%APPDATA%\QuotaGadget\` on Windows and `~/Library/Application Support/QuotaGadget/` on macOS. QuotaGadget reads Claude usage from disk without accessing Claude OAuth tokens or the macOS Keychain.
 
 ## Build from Source
 

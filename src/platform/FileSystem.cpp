@@ -229,12 +229,22 @@ AppConfig loadConfigFile(const std::wstring& path) {
 #endif
     auto config = parseConfigJson(readFileBytes(path));
     const auto home = parentPath(path);
-    for (const auto& row : config.rows) {
-        const auto& account = row.account;
+    bool hasClaude = false;
+    for (auto row = config.rows.begin(); row != config.rows.end();) {
+        auto& account = row->account;
         if (account.provider == ProviderKind::Antigravity
                 ? !account.profileDir.empty()
                 : !isDefaultProfile(account) && !ownedProfilePath(home, account.profileDir))
             invalidPath();
+        if (account.provider == ProviderKind::Claude) {
+            if (hasClaude) {
+                row = config.rows.erase(row);
+                continue;
+            }
+            account.profileDir = defaultProfileDir(ProviderKind::Claude);
+            hasClaude = true;
+        }
+        ++row;
     }
     return config;
 }

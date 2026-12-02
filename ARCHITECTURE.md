@@ -28,7 +28,7 @@ The test executable connects the same layers to fixtures and offscreen rendering
 
 `src/mac` supplies the Objective-C++ AppKit entry point, CoreGraphics/CoreText renderer, and platform implementations. A draggable `NSPanel` hosts the desktop widget across Spaces. An optional `NSStatusItem` toggles its visibility. The same layout regions drive drawing and hit testing, including the Settings face. Provider work runs off the main thread and returns results to the AppKit thread. Isolated mode uses the supplied fixture directory and disables discovery, sign-in, quota requests, and updates.
 
-The Finder-launched app resolves CLI executables using the augmented child PATH. Service-specific Keychain queries use the system access controls. Configuration, cache, and owned profiles live under `~/Library/Application Support/QuotaGadget`. Launch at login uses ServiceManagement. `build/build-mac.sh` builds and verifies the signed Universal bundle from both architecture slices.
+The Finder-launched app resolves CLI executables using the augmented child PATH. Configuration, cache, and owned profiles live under `~/Library/Application Support/QuotaGadget`. Launch at login uses ServiceManagement. `build/build-mac.sh` builds and verifies the signed Universal bundle from both architecture slices.
 
 ## Core
 
@@ -62,7 +62,7 @@ Core translation units reject Win32 headers at compile time. The shared layers n
 `ProviderCommon` locates CLI executables and coordinates refresh, login, and
 discovery. Provider modules interpret usage, identity, and tier responses.
 Codex reads OAuth quota and can query the local CLI for an owned profile.
-Claude uses OAuth and can read local Claude Desktop usage history.
+Claude reads quota samples from local Claude Desktop usage history.
 Antigravity checks its local daemon, then uses the CLI and caches the tier.
 The providers treat imported default credentials as read-only.
 `CliUpdater` uses the same provider locks for version reads and updates. The same scheduled worker checks `AppUpdater` first: it selects a newer stable GitHub release, preflights the install location, then verifies a bounded HTTPS download against `SHA256SUMS.txt` using the OS SHA-256 implementation. `AppInstall` stages and replaces the executable or verified app bundle; the UI host relaunches only after a successful swap. An installed app defers the CLI pass until restart.

@@ -66,7 +66,7 @@ void AppModel::commitAccountReorder(uint64_t now) {
 std::optional<AddAccountResult> AppModel::prepareAddAccount(ProviderKind provider) {
     if (view.signingIn) return {};
     AccountSpec local{provider, defaultProfileDir(provider)};
-    if (provider == ProviderKind::Antigravity && config.hasAntigravity()) return {};
+    if (provider != ProviderKind::Codex && config.hasProvider(provider)) return {};
     if (options.isolated) {
         view.status = L"Sign-in is unavailable in isolated mode.";
         return {};

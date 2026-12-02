@@ -11,8 +11,20 @@ void executeTask(FetchResult& task, CancelToken stop) {
 }
 
 void executeTask(AddAccountResult& task, CancelToken stop) {
+    const auto kind = task.account.provider;
+    if (kind != ProviderKind::Codex) {
+        task.success = canImport(task.account, stop);
+        if (task.success || stop.stop_requested()) return;
+        if (kind == ProviderKind::Claude)
+            task.error = "Open Claude Desktop to add Claude.";
+        else if (provider::findProviderCli(kind).empty())
+            task.error = "Open Antigravity Desktop or install agy.";
+        else
+            task.success = login(task.account, task.home, stop);
+        return;
+    }
     const auto duplicate = [&](const AccountSpec& account) {
-        if (account.provider == ProviderKind::Antigravity || task.existing.empty()) return false;
+        if (task.existing.empty()) return false;
         const auto email = localEmail(account, task.home);
         return !email.empty() && std::any_of(task.existing.begin(), task.existing.end(), [&](const auto& entry) {
             const auto current = localEmail(entry.first, task.home);
@@ -24,8 +36,7 @@ void executeTask(AddAccountResult& task, CancelToken stop) {
         return;
     }
     if (stop.stop_requested()) return;
-    if (task.account.provider != ProviderKind::Antigravity)
-        task.account.profileDir = joinPath(joinPath(task.home, L"profiles"), randomPathId());
+    task.account.profileDir = joinPath(joinPath(task.home, L"profiles"), randomPathId());
     task.success = login(task.account, task.home, stop);
     if (task.success && duplicate(task.account)) {
         task.success = false;

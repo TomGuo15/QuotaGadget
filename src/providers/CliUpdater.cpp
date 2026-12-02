@@ -10,9 +10,9 @@ namespace qg {
 #ifdef _WIN32
 bool provider::desktopManaged(const std::wstring& cli) {
     const auto path = normalizeFullPath(cli);
-    constexpr RelativeToEnvironment roots[]{{L"LOCALAPPDATA", L"OpenAI/Codex"}, {L"APPDATA", L"Claude"}};
-    for (const auto& location : roots) {
-        const auto root = under(location.variable, location.path);
+    auto roots = claudeDesktopDirs();
+    roots.push_back(under(L"LOCALAPPDATA", L"OpenAI/Codex"));
+    for (const auto& root : roots) {
         if (root.empty()) continue;
         const auto prefix = normalizeFullPath(root) + L'\\';
         if (path.size() > prefix.size() && equalPath(std::wstring_view(path).substr(0, prefix.size()), prefix))

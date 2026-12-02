@@ -44,34 +44,12 @@ void providerParserTests() {
         Json auth = Json::object(), tokens = Json::object();
         tokens.set("id_token", Json::str(syntheticJwt(plan)));
         auth.set("tokens", std::move(tokens));
-        provider::readIdentity(ProviderKind::Codex, auth, {}, c);
+        provider::readCodexIdentity(auth, c);
         check(c.email == "quota@example.com" && c.tier == label, "Codex JWT identity and tier");
     }
     const auto bad = provider::parseUsage(
         ProviderKind::Codex, Json::parse(R"({"rate_limit":{"primary_window":{"used_percent":101}}})"));
     check(bad.windows.empty() && !bad.error.empty(), "invalid utilization");
-    auto claude = provider::parseUsage(
-        ProviderKind::Claude,
-        Json::parse(R"({"five_hour":{"utilization":55,"resets_at":"2030-01-01T02:00:00+02:00"},
-        "seven_day":{"utilization":100,"resets_at":"2030-01-02T00:00:00Z"}})"));
-    check(claude.windows.size() == 2 && claude.windows[0].name == "5h" &&
-              claude.windows[0].resetEpoch == 1893456000 && claude.windows[0].usedPercent == 55 &&
-              claude.windows[1].name == "Week" && claude.windows[1].usedPercent == 100 &&
-              claude.windows[1].resetEpoch == 1893542400,
-          "Claude utilization and expiry");
-    check(provider::parseUsage(ProviderKind::Claude, Json::parse(R"({"five_hour":{"utilization":55},
-        "seven_day":{"utilization":-1}})"))
-                  .windows.size() == 1,
-          "discard invalid weekly utilization");
-    auto claudeAuth =
-        Json::parse(R"({"claudeAiOauth":{"subscriptionType":"max","rateLimitTier":"default_claude_max_20x"}})");
-    const auto metadata = Json::parse(R"({"oauthAccount":{"emailAddress":"work@work.dev"}})");
-    provider::readIdentity(ProviderKind::Claude, claudeAuth, metadata, claude);
-    check(claude.email == "work@work.dev" && claude.tier == "Max 20×", "Claude Max 20× metadata");
-    auto five =
-        Json::parse(R"({"claudeAiOauth":{"subscriptionType":"max","rateLimitTier":"default_claude_max_5x"}})");
-    provider::readIdentity(ProviderKind::Claude, five, metadata, claude);
-    check(claude.tier == "Max 5×", "Claude Max 5× metadata");
     auto ag = provider::parseUsage(ProviderKind::Antigravity,
                                    Json::parse(R"({"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
         {"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.125},{"window":"5h","enabled":false,"remaining_fraction":0}]}

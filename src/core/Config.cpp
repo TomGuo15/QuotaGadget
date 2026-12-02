@@ -62,9 +62,9 @@ AppConfig::AppConfig(AppConfig&&) noexcept = default;
 AppConfig& AppConfig::operator=(AppConfig&&) noexcept = default;
 AppConfig::~AppConfig() = default;
 
-bool AppConfig::hasAntigravity() const {
-    return std::any_of(rows.begin(), rows.end(), [](const AccountRow& row) {
-        return row.account.provider == ProviderKind::Antigravity;
+bool AppConfig::hasProvider(ProviderKind provider) const {
+    return std::any_of(rows.begin(), rows.end(), [provider](const AccountRow& row) {
+        return row.account.provider == provider;
     });
 }
 
@@ -81,7 +81,7 @@ AppConfig parseConfigJson(std::string_view text) {
         bad();
     for (const auto& item : root["accounts"].items()) {
         auto account = accountFrom(item);
-        if (c.findAccount(account) != c.rows.end()) bad();
+        if (account.provider != ProviderKind::Claude && c.findAccount(account) != c.rows.end()) bad();
         c.rows.push_back({std::move(account), {}});
     }
     c.left = coordinate(root["left"]);
@@ -108,13 +108,17 @@ Json serializeConfigJson(const AppConfig& c) {
     for (const AccountRow& row : c.rows) {
         Json item = Json::object();
         for (const Json& existing : c.original["accounts"].items()) {
-            if (accountFrom(existing) == row.account) {
+            const auto previous = accountFrom(existing);
+            if (previous == row.account ||
+                (row.account.provider == ProviderKind::Claude && previous.provider == ProviderKind::Claude)) {
                 item = existing;
                 break;
             }
         }
         item.setString("provider", key(row.account.provider));
         item.setString("profileDir", wideToUtf8(row.account.profileDir));
+        if (row.account.provider == ProviderKind::Claude && item.contains("ProfileDir"))
+            item.setString("ProfileDir", wideToUtf8(row.account.profileDir));
         accounts.push(std::move(item));
     }
     root.set("accounts", std::move(accounts));

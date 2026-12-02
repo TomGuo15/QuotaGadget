@@ -1,25 +1,7 @@
 #include "ProviderCommon.h"
-#include "platform/Process.h"
-#include <algorithm>
-#include <cmath>
 #include <stdexcept>
 
 namespace qg {
-
-void provider::parseClaudeUsage(AccountQuota& q, const Json& j) {
-    for (const auto& [key, name] : {std::pair{"five_hour", "5h"}, {"seven_day", "Week"}})
-        addPercent(q, name, j[key]["utilization"], parseIsoTimestamp(j[key]["resets_at"].stringView()));
-}
-
-void provider::readClaudeIdentity(const Json& auth, const Json& metadata, AccountQuota& q) {
-    const auto& oauth = auth["claudeAiOauth"];
-    q.email = address(metadata["oauthAccount"]["emailAddress"]);
-    auto plan = oauth["subscriptionType"].stringView(), tier = oauth["rateLimitTier"].stringView();
-    if (plan == "max")
-        q.tier = tier == "default_claude_max_5x" ? "Max 5×" : tier == "default_claude_max_20x" ? "Max 20×" : "Max";
-    else
-        q.tier = normalizePlan(plan);
-}
 
 AccountQuota provider::historySample(const Json& history, int64_t now) {
     const auto v = integer(history["version"], 2);
@@ -46,62 +28,52 @@ AccountQuota provider::historySample(const Json& history, int64_t now) {
     }
     return q;
 }
-namespace {
-using namespace provider;
-bool scanHistories(AccountQuota* best, CancelToken stop) {
-    bool present = false;
-    auto add = [&](const std::wstring& root) {
-        if (root.empty()) return;
-        auto path = joinPath(root, L"plan-usage-history.json");
-        if (!fileExists(path) || !isSafeIsolatedPath(path)) return;
-        present = true;
-        if (!best || stop.stop_requested()) return;
-        try {
-            if (fileSize(path) > 4 * 1024 * 1024) return;
-            auto sample = historySample(readJsonFile(path), nowEpochSeconds());
-            if (sample.fetchedEpoch > best->fetchedEpoch) *best = std::move(sample);
-        } catch (const std::exception&) {
-        }
-    };
+std::vector<std::wstring> provider::claudeDesktopDirs() {
+    std::vector<std::wstring> dirs;
 #ifdef __APPLE__
-    add(under(L"HOME", L"Library/Application Support/Claude"));
+    auto standard = under(L"HOME", L"Library/Application Support/Claude");
 #else
-    add(under(L"APPDATA", L"Claude"));
+    auto standard = under(L"APPDATA", L"Claude");
+#endif
+    if (!standard.empty()) dirs.push_back(std::move(standard));
+#ifdef _WIN32
     const auto packages = under(L"LOCALAPPDATA", L"Packages");
-    if (!packages.empty()) {
+    if (isSafeIsolatedPath(packages)) {
         visitDirectory(packages, [&](const DirectoryEntry& entry) {
-            if (entry.directory && entry.name.starts_with(L"Claude_"))
-                add(joinPath(joinPath(packages, entry.name), L"LocalCache/Roaming/Claude"));
+            if (entry.directory && !entry.reparsePoint && entry.name.starts_with(L"Claude_"))
+                dirs.push_back(joinPath(joinPath(packages, entry.name), L"LocalCache/Roaming/Claude"));
         });
     }
 #endif
-    return present;
+    return dirs;
 }
-} // namespace
+
+bool provider::hasClaudeDesktop() {
+    for (const auto& dir : claudeDesktopDirs()) {
+        for (const auto marker : {L"plan-usage-history.json", L"config.json", L"claude_desktop_config.json"}) {
+            const auto path = joinPath(dir, marker);
+            if (isSafeIsolatedPath(path) && fileExists(path)) return true;
+        }
+    }
+    return false;
+}
 
 AccountQuota provider::claudeDesktopHistory(CancelToken stop) {
-    AccountQuota best = failed("Quota unavailable");
-    if (!scanHistories(&best, stop)) best.error = "Sign in to load quota";
+    auto best = failed("Open Claude Desktop to refresh");
+    for (const auto& dir : claudeDesktopDirs()) {
+        if (stop.stop_requested()) break;
+        const auto path = joinPath(dir, L"plan-usage-history.json");
+        try {
+            if (!isSafeIsolatedPath(path) || !fileExists(path) || fileSize(path) > 4 * 1024 * 1024) continue;
+            auto sample = historySample(readJsonFile(path), nowEpochSeconds());
+            if (sample.fetchedEpoch > best.fetchedEpoch) best = std::move(sample);
+        } catch (const std::exception&) {
+        }
+    }
     return best;
 }
-bool provider::hasClaudeHistory() {
-    return scanHistories(nullptr, {});
-}
 
-provider::Reply provider::claudeUsageRequest(const Json& auth, CancelToken stop, OAuthRequest send) {
-    auto token = auth["claudeAiOauth"]["accessToken"].stringView();
-    if (!visibleAscii(token)) return {};
-    return send(L"api.anthropic.com", L"/api/oauth/usage",
-                joinText({L"Authorization: Bearer ", utf8ToWide(token), L"\r\nanthropic-beta: oauth-2025-04-20"}),
-                "", stop);
-}
 std::wstring provider::findDesktopClaude() {
-#ifdef __APPLE__
-    const auto root = under(L"HOME", L"Library/Application Support/Claude/claude-code");
-#else
-    const auto root = under(L"APPDATA", L"Claude/claude-code");
-#endif
-    if (root.empty() || !isSafeIsolatedPath(root)) return {};
     std::wstring latestPath;
     uint64_t latest = 0;
     const auto search = [&](const auto& self, const std::wstring& dir, int depth) -> void {
@@ -122,19 +94,11 @@ std::wstring provider::findDesktopClaude() {
             latestPath = path;
         });
     };
-    search(search, root, 0);
+    for (const auto& dir : claudeDesktopDirs()) {
+        const auto root = joinPath(dir, L"claude-code");
+        if (isSafeIsolatedPath(root)) search(search, root, 0);
+    }
     return latestPath;
 }
 
-bool provider::signInClaude(const std::wstring& cli, const std::wstring& profile, CancelToken stop) {
-    if (!isSafeIsolatedPath(joinPath(profile, L".claude.json"))) return false;
-#ifdef __APPLE__
-    return runHiddenProcess(cli, ProcessMode::Login, profile,
-                            {{L"CLAUDE_CONFIG_DIR", profile}, {L"CLAUDE_SECURESTORAGE_CONFIG_DIR", profile}},
-#else
-    return runHiddenProcess(cli, ProcessMode::Login, profile, {{L"CLAUDE_CONFIG_DIR", profile}},
-#endif
-                            L"auth login --claudeai", stop)
-        .has_value();
-}
 } // namespace qg

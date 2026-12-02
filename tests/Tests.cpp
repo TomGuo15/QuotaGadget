@@ -190,6 +190,33 @@ void compactCompatibility() {
         check(loadConfigFile(f.config).compact == example.compact, "reload the saved mode");
     }
 }
+void legacyClaudeProfiles() {
+    Fixture f;
+    const auto local = defaultProfileDir(ProviderKind::Claude);
+    auto accounts = Json::parse(R"([{"Provider":"Claude","ProfileDir":"","futureId":7},
+        {"provider":"antigravity","profileDir":""},{"provider":"claude","profileDir":""}])");
+    auto entries = accounts.items();
+    entries[0].setString("ProfileDir", wideToUtf8(f.profile.wstring()));
+    entries[2].setString("profileDir", wideToUtf8(local));
+    accounts.push(entries[0]);
+    auto legacy = Json::object();
+    legacy.set("accounts", accounts);
+    writeFileAtomic(f.config, legacy.dump());
+    auto config = loadConfigFile(f.config);
+    check(config.rows.size() == 2 && config.rows.front().account == AccountSpec{ProviderKind::Claude, local} &&
+              config.rows.back().account.provider == ProviderKind::Antigravity,
+          "legacy Claude profiles collapse to the desktop account in their first slot");
+    saveConfigFile(f.config, config);
+    const auto saved = Json::parse(readFileBytes(f.config));
+    check(saved["accounts"].items().size() == 2 && saved["accounts"].items()[0]["futureId"].number() == 7 &&
+              saved["accounts"].items()[0]["profileDir"].text() == wideToUtf8(local) &&
+              saved["accounts"].items()[0]["ProfileDir"].text() == wideToUtf8(local) &&
+              loadConfigFile(f.config).rows.size() == 2, "Claude migration survives settings save and reload");
+    accounts.items()[2].setString("profileDir", wideToUtf8((f.root / L"outside").wstring()));
+    legacy.set("accounts", accounts);
+    writeFileAtomic(f.config, legacy.dump());
+    rejects([&] { loadConfigFile(f.config); }, "migration validates even discarded Claude profiles");
+}
 void invalidProfile() {
     Fixture f;
     check(ownedProfilePath(f.root.wstring(), f.profile.wstring()), "fresh owned profile");
@@ -338,6 +365,7 @@ int runAll() {
     const Case cases[] = {{"JSON round trip", jsonRoundTrip},
                           {"malformed JSON", invalidJson},
                           {"settings compatibility", configRoundTrip},
+                          {"legacy Claude desktop account migration", legacyClaudeProfiles},
                           {"profile validation", invalidProfile},
                           {"cache compatibility", cacheCompatibility},
                           {"atomic persistence", atomicWrite},
@@ -352,7 +380,7 @@ int runAll() {
                           {"provider parsers", qg::test::providerParserTests},
 #ifdef _WIN32
                           {"owned-only OAuth refresh", oauthTests},
-                          {"Claude Desktop fallback", desktopHistoryTests},
+                          {"Claude Desktop local history", desktopHistoryTests},
                           {"Antigravity daemon and CLI fallback", antigravityTests},
                           {"isolated provider login", providerLoginTests},
 #endif

@@ -20,7 +20,7 @@ struct AppConfig {
     AppConfig(AppConfig&&) noexcept;
     AppConfig& operator=(AppConfig&&) noexcept;
     ~AppConfig();
-    bool hasAntigravity() const;
+    bool hasProvider(ProviderKind) const;
     std::vector<AccountRow>::iterator findAccount(const AccountSpec&);
     bool lightTheme(bool appsUseLightTheme) const {
         return theme == "light" || (theme == "auto" && appsUseLightTheme);

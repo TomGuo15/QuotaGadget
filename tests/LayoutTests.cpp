@@ -214,6 +214,13 @@ void layoutTests() {
     require(!layout.togglesOnDoubleClick(40, 21, view.face), "Settings ignores gadget double-click");
     require(!hasAction(layout, Action::AddAntigravity) && hasAction(layout, Action::AddClaude),
             "singleton add availability");
+    cfg.rows.push_back({{ProviderKind::Claude, {}}, {}});
+    const auto withClaude = makeLayout(cfg, view);
+    require(!hasAction(withClaude, Action::AddClaude) && hasAction(withClaude, Action::AddCodex) &&
+                std::any_of(withClaude.items.begin(), withClaude.items.end(),
+                            [](const Item& item) { return item.text == L"✓ Claude" && item.ink == Ink::Secondary; }),
+            "Settings shows a checked, disabled Claude button while another Codex account can be added");
+    cfg.rows.pop_back();
     const Hit back = layout.hit(28, 24);
     require(back.action == Action::Done && back.tip == L"Back" && !hasAction(layout, Action::Hide), "Back header and quiet footer");
     const auto hasItem = [&](auto predicate) { return std::any_of(layout.items.begin(), layout.items.end(), predicate); };

@@ -79,7 +79,7 @@ struct SettingsBuilder : Builder {
         }
         add(Mark::Refresh, {19, y, 20, 31}, Ink::Secondary).angle = v.spin;
         const auto label = v.status == L"Cancelling sign-in…" ? v.status.c_str() :
-            v.signingInProvider == ProviderKind::Claude ? L"Signing in to Claude…" :
+            v.signingInProvider == ProviderKind::Claude ? L"Adding Claude…" :
             v.signingInProvider == ProviderKind::Antigravity ? L"Adding Antigravity…" : L"Signing in to Codex…";
         text({44, y, 162, 31}, label, 11, Ink::SecondaryText);
         button({210, y + 3, 58, 25}, L"Cancel", Action::Cancel);
@@ -133,8 +133,9 @@ struct SettingsBuilder : Builder {
         } else y -= ReorderState::pitch - ReorderState::height;
         y += 6;
         button({14, y, 82, 27}, L"+ Codex", Action::AddCodex, !v.signingIn);
-        button({102, y, 82, 27}, L"+ Claude", Action::AddClaude, !v.signingIn);
-        const bool hasAg = cfg.hasAntigravity();
+        const bool hasClaude = cfg.hasProvider(ProviderKind::Claude);
+        button({102, y, 82, 27}, hasClaude ? L"✓ Claude" : L"+ Claude", Action::AddClaude, !v.signingIn && !hasClaude);
+        const bool hasAg = cfg.hasProvider(ProviderKind::Antigravity);
         button({190, y, 82, 27}, hasAg ? L"✓ Antigravity" : L"+ Antigravity", Action::AddAntigravity, !v.signingIn && !hasAg);
         y += 27;
         if (v.signingIn || !v.status.empty()) {

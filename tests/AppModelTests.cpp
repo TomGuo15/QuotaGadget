@@ -133,6 +133,12 @@ void signInAndCliUpdates() {
     check(!model.view.signingIn && added.fetch.size() == 1 && added.fetch[0] == f.local &&
               !model.prepareAddAccount(ProviderKind::Antigravity) && !model.view.signingIn,
           "completed local sign-in fetches once and prevents duplicate Antigravity sign-in");
+    const auto claude = model.prepareAddAccount(ProviderKind::Claude);
+    check(claude && claude->tryDefault, "Claude can be added alongside Antigravity");
+    work = *claude;
+    std::get<AddAccountResult>(work).success = true;
+    check(model.acceptWorkerResult(work, 102).fetch.size() == 1 && !model.prepareAddAccount(ProviderKind::Claude),
+          "adding Claude fetches once and prevents a second Claude account");
 
     check(model.toggleAutoUpdate() && !model.config.autoUpdateApp && !model.config.autoUpdateClis,
           "one toggle disables both automatic checks");

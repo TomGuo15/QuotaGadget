@@ -4,9 +4,6 @@
 #include <array>
 #include <cmath>
 #include <stdexcept>
-#ifdef _WIN32
-#include <wincred.h>
-#endif
 
 namespace qg {
 
@@ -124,8 +121,10 @@ Json liveHub(const std::wstring& path) {
 }
 } // namespace
 void provider::parseAntigravityUsage(AccountQuota& quota, const Json& json) {
-    if (json["status"].stringView() == "SUCCESS" && json["command"]["name"].stringView() == "usage")
-        groups(quota, json["command"]["data"]["groups"], false);
+    if (json["status"].stringView() != "SUCCESS" || json["command"]["name"].stringView() != "usage") return;
+    const auto& data = json["command"]["data"];
+    quota.email = address(data["email"]);
+    groups(quota, data["groups"], false);
 }
 
 AccountQuota provider::parseDaemon(const Json& summary, const Json& data) {
@@ -161,26 +160,6 @@ AccountQuota provider::parseDaemon(const Json& summary, const Json& data) {
 std::string provider::displayTier(const Json& data) {
     return formatTier(data["_meta"]["antigravity"]["tier"]);
 }
-#ifdef _WIN32
-std::string provider::agyEmail() {
-    PCREDENTIALW cred{};
-    if (!CredReadW(L"gemini:antigravity", CRED_TYPE_GENERIC, 0, &cred)) return {};
-    struct Release {
-        PCREDENTIALW p;
-        ~Release() {
-            if (p->CredentialBlob) SecureZeroMemory(p->CredentialBlob, p->CredentialBlobSize);
-            CredFree(p);
-        }
-    } release{cred};
-    if (!cred->CredentialBlob || !cred->CredentialBlobSize) return {};
-    try {
-        auto blob = std::string_view(reinterpret_cast<char*>(cred->CredentialBlob), cred->CredentialBlobSize);
-        return address(Json::parse(blob)["id_token_email"]);
-    } catch (const std::exception&) {
-        return {};
-    }
-}
-#endif
 std::optional<AccountQuota> provider::daemonQuota(CancelToken stop) {
     const auto deadline = steadyMillis() + 14000;
     for (const auto& f : hubs()) {
@@ -212,12 +191,27 @@ std::optional<AccountQuota> provider::daemonQuota(CancelToken stop) {
     }
     return {};
 }
-bool provider::hasAntigravityDaemon() {
-    for (const auto& f : hubs()) {
-        if (f.path.empty()) break;
-        if (liveHub(f.path).kind == Json::Object) return true;
+bool provider::hasAntigravityDesktop() {
+#ifdef __APPLE__
+    const auto app = under(L"HOME", L"Applications/Antigravity.app");
+    if (isSafeIsolatedPath(app) && directoryExists(app)) return true;
+    const auto home = environment(L"HOME");
+    constexpr auto systemApp = L"/Applications/Antigravity.app";
+    if (home.starts_with(L"/Users/") && isSafeIsolatedPath(home) &&
+        isSafeIsolatedPath(systemApp) && directoryExists(systemApp)) return true;
+    constexpr RelativeToEnvironment markers[]{{L"HOME", L"Library/Application Support/Antigravity/app_storage.json"},
+                                               {L"HOME", L".gemini/antigravity/antigravity_state.pbtxt"}};
+#else
+    constexpr RelativeToEnvironment markers[]{{L"LOCALAPPDATA", L"Programs/Antigravity/Antigravity.exe"},
+                                               {L"APPDATA", L"Antigravity/app_storage.json"},
+                                               {L"LOCALAPPDATA", L"Antigravity/app_storage.json"},
+                                               {L"USERPROFILE", L".gemini/antigravity/antigravity_state.pbtxt"}};
+#endif
+    for (const auto& marker : markers) {
+        const auto path = under(marker.variable, marker.path);
+        if (isSafeIsolatedPath(path) && fileExists(path)) return true;
     }
-    return false;
+    return !hubs().front().path.empty();
 }
 
 namespace {
@@ -302,26 +296,20 @@ std::string provider::agyCommand(bool tier, CancelToken stop) {
                steadyMillis() + 15000, &tierHandshake)
         .value_or("");
 }
-AccountQuota provider::fetchAntigravity(bool manual, CancelToken stop, std::string (*cliEmail)(),
-                                        int64_t (*epoch)()) {
+AccountQuota provider::fetchAntigravity(bool manual, CancelToken stop, int64_t (*epoch)()) {
     if (auto q = daemonQuota(stop)) return std::move(*q);
     if (stop.stop_requested()) return failed("Refresh cancelled");
     if (provider::findProviderCli(ProviderKind::Antigravity).empty())
-        return failed("Open Antigravity or install agy");
-    const auto email = cliEmail();
+        return failed("Open Antigravity Desktop to refresh");
     const auto usage = provider::agyCommand(false, stop);
-    if (usage.empty()) {
-        auto q = failed("Check agy login or connection");
-        q.email = email;
-        return q;
-    }
+    if (usage.empty()) return failed("Check agy login or connection");
     auto q = provider::parseUsage(ProviderKind::Antigravity, Json::parse(usage));
-    q.email = email;
+    const auto& email = q.email;
     if (!q.error.empty()) return q;
     unsigned generation;
     {
         SrwLockGuard lock(tierCache.gate);
-        if (email != tierCache.email) {
+        if (email.empty() || email != tierCache.email) {
             tierCache.email = email;
             tierCache.tier.clear();
             tierCache.next = 0;

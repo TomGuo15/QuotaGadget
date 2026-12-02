@@ -1,6 +1,7 @@
 #pragma once
 #include "Handles.h"
 #include <string>
+#include <string_view>
 
 namespace qg {
 std::wstring installedAppPath();

@@ -1,9 +1,6 @@
-#include "ProviderCommon.h"
-#include "platform/Process.h"
-#include <algorithm>
-#include <cmath>
-#include <stdexcept>
 #include "CliUpdater.h"
+#include "ProviderCommon.h"
+#include <exception>
 
 namespace qg {
 
@@ -27,7 +24,7 @@ cliUpdate::CliUpdateResult updateCli(ProviderKind provider, CancelToken stop, bo
     const auto cli = provider::findProviderCli(provider);
     if (cli.empty()) return {CliUpdateStatus::NotFound, {}, {}};
     if (provider::desktopManaged(cli)) return {CliUpdateStatus::DesktopManaged, {}, {}};
-    SrwLockGuard lock(providerGate(provider), true);
+    SrwLockGuard lock(providerGate(provider), std::try_to_lock);
     if (!lock || busy(provider)) return {CliUpdateStatus::SkippedInUse, {}, {}};
     const auto deadline = steadyMillis() + 120000;
     const auto dir = parentPath(cli);

@@ -100,7 +100,7 @@ Layout buildTooltipLayout(std::wstring_view text, bool light, float maxWidth, fl
         y += height;
         ++count;
     }
-    while (result.items.size() > count) result.items.pop_back();
+    result.items.resize(count);
     result.height = y + padding;
     return result;
 }

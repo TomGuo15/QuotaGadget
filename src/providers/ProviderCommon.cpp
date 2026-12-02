@@ -1,10 +1,16 @@
 #include "ProviderCommon.h"
-#include "platform/Process.h"
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
+#include <exception>
 
 namespace qg {
+
+namespace {
+Json parseFileBytes(std::string_view bytes) {
+    if (bytes.starts_with("\xef\xbb\xbf")) bytes.remove_prefix(3);
+    return Json::parse(bytes);
+}
+} // namespace
 
 bool sameAccountEmail(const std::string& a, const std::string& b) {
 #ifdef __APPLE__
@@ -58,10 +64,6 @@ std::string_view normalizePlan(std::string_view plan) {
         if (plan == id) return name;
     return {};
 }
-Json parseFileBytes(std::string_view bytes) {
-    if (bytes.starts_with("\xef\xbb\xbf")) bytes.remove_prefix(3);
-    return Json::parse(bytes);
-}
 Json readJsonFile(const std::wstring& path) {
     return parseFileBytes(readFileBytes(path));
 }
@@ -71,46 +73,36 @@ std::wstring under(const wchar_t* key, std::wstring_view relative) {
 }
 } // namespace provider
 
-namespace {
-constinit SrwLock gates[3];
 #ifdef _WIN32
-std::wstring onPath(std::wstring_view name) {
-    auto dirs = environment(L"PATH");
-    const std::wstring_view paths(dirs);
-    for (size_t pos = 0; pos < dirs.size();) {
-        auto end = paths.find(L';', pos);
-        auto segment = paths.substr(pos, end == paths.npos ? paths.npos : end - pos);
-        if (segment.size() > 1 && segment.front() == L'"' && segment.back() == L'"')
-            segment = segment.substr(1, segment.size() - 2);
-        const auto& dir = segment;
+std::wstring provider::findExecutableOnPath(std::wstring_view name) {
+    const auto paths = environment(L"PATH");
+    std::wstring_view remaining(paths);
+    while (!remaining.empty()) {
+        const auto end = remaining.find(L';');
+        auto dir = remaining.substr(0, end);
+        if (dir.size() > 1 && dir.front() == L'"' && dir.back() == L'"')
+            dir = dir.substr(1, dir.size() - 2);
         if (!pathRoot(dir).empty())
             for (auto ext : {L".exe", L".cmd"}) {
-                const auto separator = dir.ends_with(L'\\') || dir.ends_with(L'/') ? L"" : L"\\";
-                auto path = joinText({dir, separator, name, ext});
+                auto path = joinPath(dir, name) + ext;
                 if (fileExists(path)) return path;
             }
-        if (end == dirs.npos) break;
-        pos = end + 1;
+        if (end == remaining.npos) break;
+        remaining.remove_prefix(end + 1);
     }
     return {};
 }
 #endif
-} // namespace
-
-#ifdef _WIN32
-std::wstring provider::findExecutableOnPath(const std::wstring& name) {
-    return onPath(name);
-}
-#endif
 
 SrwLock& providerGate(ProviderKind provider) {
+    static constinit SrwLock gates[3];
     return gates[static_cast<size_t>(provider)];
 }
 
 #ifdef _WIN32
 std::wstring provider::findProviderCli(ProviderKind p) {
     const wchar_t* name = p == ProviderKind::Codex ? L"codex" : p == ProviderKind::Claude ? L"claude" : L"agy";
-    if (auto found = onPath(name); !found.empty()) return found;
+    if (auto found = findExecutableOnPath(name); !found.empty()) return found;
     static constexpr struct {
         ProviderKind provider;
         RelativeToEnvironment location;
@@ -138,7 +130,6 @@ AccountQuota provider::parseUsage(ProviderKind p, const Json& j) {
     return q;
 }
 namespace {
-using provider::parseFileBytes;
 std::wstring checkedCodexPath(const AccountSpec& a, bool owned) {
     if (a.provider != ProviderKind::Codex || (!owned && !isDefaultProfile(a))) return {};
     auto path = joinPath(a.profileDir, L"auth.json");

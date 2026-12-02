@@ -1,4 +1,5 @@
 #import "MacApp.h"
+#include "RendererMac.h"
 #import <CoreServices/CoreServices.h>
 #import <QuartzCore/CALayer.h>
 #include "platform/System.h"
@@ -18,7 +19,8 @@ NSString* stringValue(std::wstring_view s) {
     const auto bytes = wideToUtf8(s);
     return [[NSString alloc] initWithBytes:bytes.data() length:bytes.size() encoding:NSUTF8StringEncoding];
 }
-NSPanel* panel(NSView* content, BOOL interactive, Class panelClass = [NSPanel class]) {
+NSPanel* panel(NSView* content, BOOL interactive) {
+    Class panelClass = interactive ? [InteractivePanel class] : [NSPanel class];
     NSPanel* p = [[panelClass alloc] initWithContentRect:content.bounds
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
@@ -59,6 +61,11 @@ void hideChild(NSPanel* p) {
 @implementation TrackedView
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event; return YES; }
+- (void)mouseEntered:(NSEvent*)event { [self mouseMoved:event]; }
+- (void)keyDown:(NSEvent*)event {
+    if (event.keyCode == 53) [self cancelOperation:self];
+    else [super keyDown:event];
+}
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (tracking) [self removeTrackingArea:tracking];
@@ -87,7 +94,6 @@ void hideChild(NSPanel* p) {
     [(row < 0 ? NSCursor.arrowCursor : NSCursor.pointingHandCursor) set];
     self.needsDisplay = YES;
 }
-- (void)mouseEntered:(NSEvent*)event { [self mouseMoved:event]; }
 - (void)mouseDragged:(NSEvent*)event { [self mouseMoved:event]; }
 - (void)mouseExited:(NSEvent*)event {
     (void)event;
@@ -107,10 +113,6 @@ void hideChild(NSPanel* p) {
     }
 }
 - (void)cancelOperation:(id)sender { (void)sender; pressed = {}; [app hideQuickMenu]; }
-- (void)keyDown:(NSEvent*)event {
-    if (event.keyCode == 53) [self cancelOperation:self];
-    else [super keyDown:event];
-}
 @end
 
 @interface GadgetView : TrackedView {
@@ -124,7 +126,6 @@ void hideChild(NSPanel* p) {
 @end
 @implementation GadgetView
 - (void)mouseMoved:(NSEvent*)event { [app pointerChangedAt:[self.window convertPointToScreen:event.locationInWindow]]; }
-- (void)mouseEntered:(NSEvent*)event { [self mouseMoved:event]; }
 - (void)mouseExited:(NSEvent*)event {
     (void)event;
     [NSCursor.arrowCursor set];
@@ -217,10 +218,6 @@ void hideChild(NSPanel* p) {
     pressed = {};
     [owner arrange];
 }
-- (void)keyDown:(NSEvent*)event {
-    if (event.keyCode == 53) [self cancelOperation:self];
-    else [super keyDown:event];
-}
 - (void)scrollWheel:(NSEvent*)event {
     auto owner = app;
     auto delta = event.scrollingDeltaY;
@@ -258,14 +255,14 @@ void hideChild(NSPanel* p) {
     effect.layer.masksToBounds = YES;
     [effect addSubview:card];
     card.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    cardPanel = panel(effect, YES, [InteractivePanel class]);
+    cardPanel = panel(effect, YES);
     cardPanel.level = model->config.alwaysOnTop ? NSFloatingWindowLevel : NSNormalWindowLevel;
     cardPanel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
     bar = [GadgetView new];
     bar->app = self;
     bar->isBar = YES;
     bar->drawing = &toolbar;
-    barPanel = panel(bar, YES, [InteractivePanel class]);
+    barPanel = panel(bar, YES);
     DrawingView* tip = [DrawingView new];
     tip->drawing = &detail;
     tooltip = panel(tip, NO);
@@ -309,7 +306,7 @@ void hideChild(NSPanel* p) {
     animation = [NSTimer timerWithTimeInterval:1./30 repeats:YES block:^(NSTimer* t) {
         bool moving = self->model->view.reorder.advance(steadyMillis());
         bool spinning = self->model->view.signingIn || self->model->view.updatingClis ||
-            std::any_of(self->jobs.begin(), self->jobs.end(), [](const auto& job) {
+            std::ranges::any_of(self->jobs, [](const auto& job) {
                 return std::holds_alternative<FetchResult>(job->result);
             });
         self->model->view.spin = spinning ? std::fmod(self->model->view.spin + 12.f, 360.f) : 0;
@@ -372,7 +369,7 @@ void hideChild(NSPanel* p) {
         [cardPanel invalidateShadow];
     }
     card.needsDisplay = YES;
-    statusItem.button.toolTip = stringValue(formatTraySummary(config.rows, state.now, 1024));
+    statusItem.button.toolTip = stringValue(formatTraySummary(config.rows, 1024));
     [self pointerChanged];
 }
 - (void)pointerChanged {
@@ -491,7 +488,7 @@ void hideChild(NSPanel* p) {
     effect.layer.cornerRadius = menuLayout.cornerRadius;
     effect.layer.masksToBounds = YES;
     [effect addSubview:view];
-    menuPanel = panel(effect, YES, [InteractivePanel class]);
+    menuPanel = panel(effect, YES);
     menuPanel.appearance = [NSAppearance appearanceNamed:menuLayout.light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
     menuPanel.level = NSPopUpMenuWindowLevel;
     menuPanel.acceptsMouseMovedEvents = YES;

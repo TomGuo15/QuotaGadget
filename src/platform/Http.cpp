@@ -1,9 +1,11 @@
 #include "Http.h"
-#include <stdexcept>
+#include <winhttp.h>
 
 namespace qg {
 
 namespace {
+using WinHttpHandle = UniqueHandle<HINTERNET, WinHttpCloseHandle>;
+
 RawHttpReply request(const wchar_t* host, const std::wstring& path, const std::wstring& headers,
                   const std::string& body, CancelToken stop, INTERNET_PORT port = 443, bool tls = true,
                   bool local = false, bool redirects = false, size_t cap = 4 * 1024 * 1024,

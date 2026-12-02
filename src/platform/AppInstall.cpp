@@ -1,12 +1,21 @@
 #include "AppInstall.h"
 #include "FileSystem.h"
 #include <bcrypt.h>
+#include <cwchar>
+#include <exception>
 
 namespace qg {
 std::wstring installedAppPath() {
-    wchar_t path[32768];
-    const auto n = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
-    return n && n < std::size(path) ? std::wstring(path, n) : std::wstring{};
+    std::wstring path(MAX_PATH, L'\0');
+    for (;;) {
+        const auto n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (!n) return {};
+        if (n < path.size()) {
+            path.resize(n);
+            return path;
+        }
+        path.resize(path.size() * 2);
+    }
 }
 
 bool sha256(std::string_view bytes, unsigned char (&digest)[32]) {
@@ -28,17 +37,19 @@ std::wstring installScopeSuffix() {
     const auto dir = environment(L"QUOTAGADGET_INSTALL_DIR");
     if (dir.empty()) return {};
     auto path = parentPath(normalizeFullPath(joinPath(dir, L"QuotaGadget.exe")));
-    wchar_t longPath[32768];
-    const auto n = GetLongPathNameW(path.c_str(), longPath, static_cast<DWORD>(std::size(longPath)));
-    if (n && n < std::size(longPath)) path.assign(longPath, n);
+    if (const auto required = GetLongPathNameW(path.c_str(), nullptr, 0)) {
+        std::wstring longPath(required, L'\0');
+        const auto n = GetLongPathNameW(path.c_str(), longPath.data(), required);
+        if (n && n < required) path.assign(longPath, 0, n);
+    }
     CharLowerBuffW(path.data(), static_cast<DWORD>(path.size()));
     uint32_t hash = 2166136261u;
     for (const unsigned char byte : std::string_view(reinterpret_cast<const char*>(path.data()),
                                                      path.size() * sizeof(wchar_t))) {
         hash = (hash ^ byte) * 16777619u;
     }
-    wchar_t suffix[] = L".00000000";
-    for (int i = 8; i > 0; --i, hash >>= 4) suffix[i] = L"0123456789abcdef"[hash & 15];
+    wchar_t suffix[10];
+    swprintf_s(suffix, L".%08x", hash);
     return suffix;
 }
 

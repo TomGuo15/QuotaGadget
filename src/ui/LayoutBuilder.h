@@ -1,6 +1,5 @@
 #pragma once
 #include "Layout.h"
-#include <algorithm>
 
 namespace qg {
 

@@ -2,16 +2,11 @@
 #include "ProviderFixtures.h"
 #include "ui/WorkerTask.h"
 #include <windows.h>
-#include <objbase.h>
-#include <array>
-#include <chrono>
+#include <cstdlib>
 #include <stdexcept>
 #include <thread>
-#include <filesystem>
 
 namespace qg::test {
-
-namespace fs = std::filesystem;
 
 #pragma comment(lib, "ws2_32.lib")
 

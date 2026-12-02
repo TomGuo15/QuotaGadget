@@ -8,7 +8,7 @@
 #include <sys/stat.h>
 #endif
 #include <chrono>
-#include <stdexcept>
+#include <exception>
 
 namespace qg {
 namespace {
@@ -47,10 +47,13 @@ std::wstring environment(const wchar_t* key) {
 }
 
 std::wstring temporaryDirectory() {
-    wchar_t path[32768];
-    const auto length = GetTempPathW(static_cast<DWORD>(std::size(path)), path);
-    if (!length || length >= std::size(path)) invalidPath();
-    return std::wstring(path, length);
+    const auto required = GetTempPathW(0, nullptr);
+    if (!required) invalidPath();
+    std::wstring path(required, L'\0');
+    const auto length = GetTempPathW(required, path.data());
+    if (!length || length >= required) invalidPath();
+    path.resize(length);
+    return path;
 }
 
 std::wstring randomPathId() {

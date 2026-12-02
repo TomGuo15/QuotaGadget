@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
-#include <stdexcept>
+#include <exception>
 
 #ifdef _WINDOWS_
 #error "core must not include Win32 headers"
@@ -63,13 +63,13 @@ AppConfig& AppConfig::operator=(AppConfig&&) noexcept = default;
 AppConfig::~AppConfig() = default;
 
 bool AppConfig::hasProvider(ProviderKind provider) const {
-    return std::any_of(rows.begin(), rows.end(), [provider](const AccountRow& row) {
+    return std::ranges::any_of(rows, [provider](const AccountRow& row) {
         return row.account.provider == provider;
     });
 }
 
 std::vector<AccountRow>::iterator AppConfig::findAccount(const AccountSpec& account) {
-    return std::find_if(rows.begin(), rows.end(), [&](const AccountRow& row) { return row.account == account; });
+    return std::ranges::find(rows, account, &AccountRow::account);
 }
 
 AppConfig parseConfigJson(std::string_view text) {

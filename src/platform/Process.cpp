@@ -3,7 +3,7 @@
 #include "core/Error.h"
 #include "core/Json.h"
 #include <algorithm>
-#include <stdexcept>
+#include <exception>
 
 namespace qg {
 

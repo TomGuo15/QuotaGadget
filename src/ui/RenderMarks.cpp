@@ -41,7 +41,7 @@ void drawGlyph(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1SolidColor
                           D2D1_ARC_SIZE_LARGE});
             sink->EndFigure(D2D1_FIGURE_END_OPEN);
         } else {
-            constexpr float pi = 3.14159265f;
+            constexpr float pi = std::numbers::pi_v<float>;
             for (int tooth = 0; tooth < 8; ++tooth) {
                 for (int step = 0; step < 4; ++step) {
                     const float angle = (static_cast<float>(tooth) + static_cast<float>(step) / 4) * pi / 4;

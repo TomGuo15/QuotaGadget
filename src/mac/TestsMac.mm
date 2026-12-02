@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CALayer.h>
 #import "MacApp.h"
+#include "RendererMac.h"
 #include "core/Version.h"
 #include <algorithm>
 #include <stdexcept>

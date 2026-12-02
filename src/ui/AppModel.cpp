@@ -1,4 +1,5 @@
 #include "AppModel.h"
+#include "providers/ProviderCommon.h"
 #include <algorithm>
 
 namespace qg {

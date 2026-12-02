@@ -289,21 +289,21 @@ void widgetMenuAndTooltips() {
                 secondary.find(L"Claude 5h · 75%") < secondary.find(L"Claude Wk · 91% · due") &&
                 makeTooltip(secondary, 300).width <= 320,
             "Legacy secondary pool uses consistent order and fits the tooltip");
-    require(formatTraySummary({}, now) == L"QuotaGadget" &&
-                formatTraySummary({ag}, now) == L"Antigravity · Claude 5h 75% Claude Wk 91%",
+    require(formatTraySummary({}) == L"QuotaGadget" &&
+                formatTraySummary({ag}) == L"Antigravity · Claude 5h 75% Claude Wk 91%",
             "tray names the provider and keeps complete windows in canonical order");
     AccountRow offline{{ProviderKind::Codex, L"synthetic-profile-directory"}, {}};
     offline.quota.error = "Quota unavailable";
     require(formatAccountTooltip(offline, now) == L"Codex\nQuota unavailable",
             "unavailable account tooltip omits the profile directory");
     const std::vector<AccountRow> many{codex, ag, offline, codex, ag, offline};
-    const auto full = formatTraySummary(many, now, 1024);
+    const auto full = formatTraySummary(many, 1024);
     require(full.size() > 127 && full.starts_with(L"Codex (sample) · 5h 86% Wk 66%\nAntigravity · ") &&
                 full.ends_with(L"\nCodex · —"),
             "roomy status menu identifies repeated providers and includes the last offline account");
-    require(formatTraySummary(many, now) == formatTraySummary(many, now, 127), "Windows tray default limit");
+    require(formatTraySummary(many) == formatTraySummary(many, 127), "Windows tray default limit");
     for (size_t limit = 0; limit <= full.size(); ++limit) {
-        const auto summary = formatTraySummary(many, now, limit);
+        const auto summary = formatTraySummary(many, limit);
         require(summary.size() <= limit, "tray honors the character budget");
         if (limit == full.size()) {
             require(summary == full, "exact-fit summary keeps the last window");

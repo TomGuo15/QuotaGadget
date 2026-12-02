@@ -1,6 +1,8 @@
 #include "Config.h"
 
 #include <chrono>
+#include <charconv>
+#include <cstdio>
 
 #ifdef _WINDOWS_
 #error "core must not include Win32 headers"
@@ -14,12 +16,10 @@ int64_t parseIsoTimestamp(std::string_view text) {
         text[16] != ':')
         return 0;
     const auto decimal = [&](size_t start, size_t count) {
-        int value = 0;
-        for (const char ch : text.substr(start, count)) {
-            if (ch < '0' || ch > '9') return -1;
-            value = value * 10 + ch - '0';
-        }
-        return value;
+        const char* end = text.data() + start + count;
+        unsigned value{};
+        const auto parsed = std::from_chars(text.data() + start, end, value);
+        return parsed.ec == std::errc{} && parsed.ptr == end ? static_cast<int>(value) : -1;
     };
     const int yearValue = decimal(0, 4);
     const year_month_day date{year(yearValue), month(static_cast<unsigned>(decimal(5, 2))),
@@ -56,19 +56,11 @@ std::string formatIsoTimestamp(int64_t epoch) {
     const auto midnight = floor<days>(instant);
     const year_month_day date{midnight};
     const hh_mm_ss time{instant - midnight};
-    std::string result = "0000-00-00T00:00:00Z";
-    const auto digits = [&](size_t pos, int64_t value, size_t count) {
-        while (count) {
-            result[pos + --count] = static_cast<char>('0' + value % 10);
-            value /= 10;
-        }
-    };
-    digits(0, static_cast<int>(date.year()), 4);
-    digits(5, static_cast<unsigned>(date.month()), 2);
-    digits(8, static_cast<unsigned>(date.day()), 2);
-    digits(11, time.hours().count(), 2);
-    digits(14, time.minutes().count(), 2);
-    digits(17, time.seconds().count(), 2);
+    char result[sizeof("0000-00-00T00:00:00Z")];
+    std::snprintf(result, sizeof(result), "%04d-%02u-%02uT%02d:%02d:%02dZ",
+                  static_cast<int>(date.year()), static_cast<unsigned>(date.month()),
+                  static_cast<unsigned>(date.day()), static_cast<int>(time.hours().count()),
+                  static_cast<int>(time.minutes().count()), static_cast<int>(time.seconds().count()));
     return result;
 }
 

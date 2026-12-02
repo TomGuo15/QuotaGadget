@@ -1,11 +1,12 @@
 #include "System.h"
 #include "AppInstall.h"
 #include "FileSystem.h"
+#include "Handles.h"
 #include "core/Types.h"
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
-#include <string>
+#include <exception>
 
 namespace qg {
 
@@ -60,7 +61,7 @@ bool systemUsesLightTheme(const wchar_t* value) {
     return light != 0;
 }
 
-bool TrayIcon::update(HWND window, UINT dpi, UINT message, bool light, const wchar_t* tip) {
+void TrayIcon::update(HWND window, UINT dpi, UINT message, bool light, const wchar_t* tip) {
     NOTIFYICONDATAW data{};
     data.cbSize = sizeof(data);
     data.hWnd = window;
@@ -73,7 +74,6 @@ bool TrayIcon::update(HWND window, UINT dpi, UINT message, bool light, const wch
     data.hIcon = icon.value;
     wcscpy_s(data.szTip, tip);
     installed = Shell_NotifyIconW(installed ? NIM_MODIFY : NIM_ADD, &data) != FALSE;
-    return installed;
 }
 
 void TrayIcon::remove(HWND window) {

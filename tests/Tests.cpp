@@ -1,13 +1,14 @@
 #include "platform/FileSystem.h"
 #include "platform/Handles.h"
+#include "ui/Layout.h"
 #ifdef _WIN32
-#include <objbase.h>
 #include <winioctl.h>
 #endif
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <future>
+#include <stdexcept>
 
 namespace qg::test {
 
@@ -54,14 +55,7 @@ struct Fixture {
     fs::path root, profile;
     std::wstring config;
     Fixture() {
-#ifdef _WIN32
-        GUID id{};
-        wchar_t buffer[40]{};
-        check(SUCCEEDED(CoCreateGuid(&id)) && StringFromGUID2(id, buffer, 40), "fixture id");
-        root = fs::absolute(fs::temp_directory_path()) / (std::wstring(L"quota-test-") + buffer);
-#else
         root = fs::canonical(fs::temp_directory_path()) / wideToUtf8(randomPathId());
-#endif
         check(fs::create_directory(root), "create fixture");
         config = (root / L"accounts.json").wstring();
         profile = root / L"profiles" / L"0123456789abcdef0123456789abcdef";

@@ -38,7 +38,6 @@ struct CliUpdateTaskResult {
 
 using WorkerResult = std::variant<FetchResult, AddAccountResult, DiscoverResult, CliUpdateTaskResult>;
 
-class CancelToken;
 void executeWorkerTask(WorkerResult&, CancelToken);
 bool mergeRefresh(WorkerResult&, const AccountSpec&, bool manual);
 

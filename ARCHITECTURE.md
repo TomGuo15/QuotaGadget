@@ -32,8 +32,8 @@ The Finder-launched app resolves CLI executables using the augmented child PATH.
 
 ## Core
 
-- `Types` defines providers, account identities, quota windows, and quota order.
-  It supplies path-string and UTF conversion helpers.
+- `Types` defines providers, account identities, quota windows, quota order and path
+  helpers. `Utf8` validates Unicode and converts between UTF-8 and wide strings.
 - `Json` reads and writes the persistence and provider payload formats.
   Number conversion follows the C locale and preserves binary64 round trips.
 - `Config` maps JSON to settings and cached quotas. It recognizes older
@@ -109,8 +109,8 @@ Namespace-scope initialization avoids function-local static guards, and the
 Windows build uses the inbox CRT for locale-independent JSON number conversion.
 The embedded images use lossless PNG compression. Launcher and tray icon frames
 use 32-bit RGBA PNGs.
-The resulting native PE is about 315 KiB. The build enforces a 512 KiB size limit.
-The production image has standard Windows PE sections and imports only inbox DLLs.
+The build reports the final size of the compact native executable. It uses standard
+Windows PE sections and imports only inbox DLLs.
 
 The build runs `QuotaGadgetTests.exe` for unit tests. With `-RenderPreviews`, it
 also runs that executable in preview mode to render 15 PNGs. These cover the

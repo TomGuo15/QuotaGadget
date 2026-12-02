@@ -9,7 +9,7 @@ struct SettingsBuilder : Builder {
     SettingsBuilder(const AppConfig& config, const View& view) : Builder(view.light), cfg(config), v(view) {}
     bool over(Action a, int i = -1) const { return v.hoveredAction == a && v.hoveredIndex == i; }
     bool down(Action a, int i = -1) const { return v.pressedAction == a && v.pressedIndex == i; }
-    void pill(Rect r, Action a, bool enabled = true) {
+    void pill(Rect r, Action a, bool enabled) {
         add(Mark::Box, r, enabled && over(a) ? Ink::Elevated : Ink::Tonal, r.h / 2).opacity =
             enabled && down(a) ? .65f : 1.f;
     }

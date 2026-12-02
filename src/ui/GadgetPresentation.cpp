@@ -1,6 +1,6 @@
 #include "GadgetWindow.h"
 #include <windowsx.h>
-#include "core/Scheduler.h"
+#include "platform/FileSystem.h"
 #include <algorithm>
 #include <cmath>
 
@@ -66,7 +66,7 @@ void GadgetWindow::theme() {
 }
 void GadgetWindow::updateTray() {
     if (model.options.noTray || closing) return;
-    tray.update(hwnd, dpi, trayEvent, lightTray, formatTraySummary(model.config.rows, model.view.now).c_str());
+    tray.update(hwnd, dpi, trayEvent, lightTray, formatTraySummary(model.config.rows).c_str());
 }
 void GadgetWindow::visibility(bool show) {
     if (!show && !tray) {

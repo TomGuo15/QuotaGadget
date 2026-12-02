@@ -1,4 +1,7 @@
 #include "Relaunch.h"
+#include "platform/AppInstall.h"
+#include "platform/FileSystem.h"
+#include "platform/System.h"
 #include "ui/GadgetWindow.h"
 #include <objbase.h>
 #include <shellapi.h>
@@ -22,9 +25,10 @@ bool closeForInstall(HWND window, const std::wstring& target, const std::wstring
     GetWindowThreadProcessId(window, &pid);
     KernelHandle process(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, pid));
     if (!process) return !IsWindow(window);
-    wchar_t image[32768];
-    DWORD size = static_cast<DWORD>(std::size(image));
-    if (!QueryFullProcessImageNameW(process.value, 0, image, &size)) return false;
+    std::wstring image(32768, L'\0');
+    DWORD size = static_cast<DWORD>(image.size());
+    if (!QueryFullProcessImageNameW(process.value, 0, image.data(), &size)) return false;
+    image.resize(size);
     const bool knownFile = sameAppFile(image, target) || sameAppFile(image, source);
     if (!knownFile && !equalPath(fileName(image), L"QuotaGadget.exe")) return false;
     PostMessageW(window, WM_CLOSE, 0, 0);
@@ -51,14 +55,15 @@ int startWidget(HINSTANCE instance, AppOptions options) {
 
         HWND existing = FindWindowW(windowClass.c_str(), nullptr);
         const auto target = canonicalAppPath();
-        if (!path.empty() && !target.empty() && !sameAppFile(path, target)) {
+        const bool needsInstall = !path.empty() && !target.empty() && !sameAppFile(path, target);
+        if (needsInstall) {
             if (existing && closeForInstall(existing, target, path)) existing = nullptr;
             if (!existing && AppInstall(target).installCopy(path)) {
                 updateInstallShortcuts(target);
                 if (environment(L"QUOTAGADGET_NO_LAUNCH") == L"1" ||
                     launchReplacement(target, options.startup, options.noTray)) return 0;
             }
-        } else if (!existing && !target.empty()) cleanInstallSiblings(target);
+        }
         if (existing) {
             if (!options.startup) {
                 DWORD pid{};
@@ -68,6 +73,8 @@ int startWidget(HINSTANCE instance, AppOptions options) {
             }
             return 0;
         }
+        const auto& cleanupPath = needsInstall || target.empty() ? path : target;
+        if (!cleanupPath.empty()) cleanInstallSiblings(cleanupPath);
     }
     GadgetWindow app(std::move(options));
     if (!app.open(instance, windowClass.c_str())) return 1;

@@ -9,13 +9,11 @@
 namespace qg {
 
 namespace {
-using namespace cliUpdate;
-
 bool digit(char c) {
     return c >= '0' && c <= '9';
 }
 bool numeric(std::string_view id) {
-    return !id.empty() && std::all_of(id.begin(), id.end(), digit);
+    return !id.empty() && std::ranges::all_of(id, digit);
 }
 bool validNumber(std::string_view id) {
     return numeric(id) && (id.size() == 1 || id.front() != '0');
@@ -30,7 +28,7 @@ bool validList(std::string_view ids, bool prerelease) {
     if (ids.empty() || ids.back() == '.') return false;
     while (!ids.empty()) {
         const auto id = take(ids, '.');
-        if (id.empty() || !std::all_of(id.begin(), id.end(), [](char c) {
+        if (id.empty() || !std::ranges::all_of(id, [](char c) {
                 return digit(c) || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-';
             }))
             return false;
@@ -38,7 +36,14 @@ bool validList(std::string_view ids, bool prerelease) {
     }
     return true;
 }
-bool validVersion(std::string_view version) {
+int numberOrder(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;
+    return a.compare(b);
+}
+} // namespace
+
+namespace cliUpdate {
+bool validSemVer(std::string_view version) {
     const bool hasMetadata = version.find('+') != version.npos;
     const auto coreAndPre = take(version, '+');
     if (hasMetadata && !validList(version, false)) return false;
@@ -47,16 +52,7 @@ bool validVersion(std::string_view version) {
     if (core.size() != coreAndPre.size() && !validList(prerelease, true)) return false;
     return validNumber(take(core, '.')) && validNumber(take(core, '.')) && validNumber(core);
 }
-int numberOrder(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;
-    return a.compare(b);
-}
-const wchar_t* name(ProviderKind provider) {
-    if (provider == ProviderKind::Codex) return L"Codex";
-    return provider == ProviderKind::Claude ? L"Claude" : L"Antigravity";
-}
-} // namespace
-namespace cliUpdate {
+
 std::optional<std::string> parseCliVersion(ProviderKind provider, std::string_view output) {
     constexpr std::string_view prefix = "codex-cli ", suffix = " (Claude Code)", space = " \t\r";
     while (!output.empty()) {
@@ -66,12 +62,10 @@ std::optional<std::string> parseCliVersion(ProviderKind provider, std::string_vi
         line = line.substr(start, line.find_last_not_of(space) - start + 1);
         if (provider == ProviderKind::Codex && line.starts_with(prefix)) line.remove_prefix(prefix.size());
         if (provider == ProviderKind::Claude && line.ends_with(suffix)) line.remove_suffix(suffix.size());
-        if (validVersion(line)) return std::string(line);
+        if (validSemVer(line)) return std::string(line);
     }
     return std::nullopt;
 }
-
-bool validSemVer(std::string_view version) { return validVersion(version); }
 
 int compareSemVer(std::string_view a, std::string_view b) {
     a = take(a, '+');
@@ -100,8 +94,8 @@ CliUpdateSummary summarizeCliUpdates(const Results& results) {
         switch (result.status) {
         case CliUpdateStatus::Upgraded:
             ++updated;
-            upgrade =
-                joinText({name(providers[i]), L" ", utf8ToWide(result.before), L" → ", utf8ToWide(result.after)});
+            upgrade = joinText({utf8ToWide(providerName(providers[i])), L" ", utf8ToWide(result.before),
+                                L" → ", utf8ToWide(result.after)});
             break;
         case CliUpdateStatus::UpToDate:
             ++current;
@@ -109,7 +103,7 @@ CliUpdateSummary summarizeCliUpdates(const Results& results) {
         case CliUpdateStatus::SkippedInUse:
             summary.busy[i] = true;
             if (!skipped.empty()) skipped += L", ";
-            skipped += name(providers[i]);
+            skipped += utf8ToWide(providerName(providers[i]));
             break;
         case CliUpdateStatus::DesktopManaged:
             desktop = true;
@@ -128,11 +122,11 @@ CliUpdateSummary summarizeCliUpdates(const Results& results) {
     };
     if (updated)
         append(updated == 1 ? joinText({L"Updated ", upgrade})
-                            : joinText({L"Updated ", wideNumber(updated), L" CLIs"}));
+                            : joinText({L"Updated ", std::to_wstring(updated), L" CLIs"}));
     if (!skipped.empty())
         append(joinText({summary.message.empty() ? L"Skipped " : L"skipped ", skipped, L" (in use)"}));
-    if (failed) append(joinText({summary.message.empty() ? L"Failed " : L"failed ", wideNumber(failed)}));
-    if (current && (!skipped.empty() || failed)) append(joinText({wideNumber(current), L" up to date"}));
+    if (failed) append(joinText({summary.message.empty() ? L"Failed " : L"failed ", std::to_wstring(failed)}));
+    if (current && (!skipped.empty() || failed)) append(joinText({std::to_wstring(current), L" up to date"}));
     if (summary.message.empty())
         summary.message = current   ? L"CLIs up to date"
                           : desktop ? L"Desktop apps manage these CLIs"
@@ -163,8 +157,7 @@ unsigned CliUpdateSchedule::retryMask() const {
 void CliUpdateSchedule::complete(int64_t now, bool fullPass, const CliUpdateSummary& summary) {
     if (fullPass) fullDue = now + interval;
     pending = summary.busy;
-    retryDue =
-        std::any_of(pending.begin(), pending.end(), [](bool busy) { return busy; }) ? now + retryInterval : 0;
+    retryDue = std::ranges::find(pending, true) != pending.end() ? now + retryInterval : 0;
 }
 } // namespace cliUpdate
 

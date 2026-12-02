@@ -2,7 +2,6 @@
 #include "Renderer.h"
 #include <windows.h>
 #include <wrl/client.h>
-#include <d3d11.h>
 #include <dxgi1_2.h>
 #include <dcomp.h>
 #include <d2d1.h>
@@ -34,7 +33,7 @@ class Surface {
 
 public:
     ~Surface();
-    DWRITE_TEXT_METRICS measureText(const Item& item, float maxWidth = 65536.0f) {
+    DWRITE_TEXT_METRICS measureText(const Item& item, float maxWidth) {
         return renderer.measureText(item, maxWidth);
     }
     bool paint(HWND, const Layout&, UINT dpi, bool commit = false);

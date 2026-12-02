@@ -1,28 +1,6 @@
 #include "ProviderFixtures.h"
 
 namespace qg::test {
-namespace {
-std::string syntheticJwt(const char* plan) {
-    auto json = Json::parse(R"({"email":"quota@example.com","https://api.openai.com/auth":{}})");
-    auto claims = Json::object();
-    claims.set("chatgpt_plan_type", Json::str(plan));
-    json.set("https://api.openai.com/auth", std::move(claims));
-    constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    std::string token = "x.";
-    unsigned buffer = 0, bits = 0;
-    for (unsigned char byte : json.dump()) {
-        buffer = (buffer << 8) | byte;
-        bits += 8;
-        while (bits >= 6) {
-            bits -= 6;
-            token += alphabet[(buffer >> bits) & 63];
-        }
-    }
-    if (bits) token += alphabet[(buffer << (6 - bits)) & 63];
-    return token + ".y";
-}
-
-} // namespace
 
 void providerParserTests() {
     auto c = provider::parseUsage(ProviderKind::Codex, Json::parse(R"({
@@ -33,16 +11,20 @@ void providerParserTests() {
               c.windows[1].name == "Week" && c.windows[0].usedPercent == 0 && c.windows[1].usedPercent == 100 &&
               c.savedResets == 2,
           "Codex quota windows and credits");
-    for (const auto& [plan, label] : {std::pair{"pro", "Pro"},
-                                      {"prolite", "Pro Lite"},
-                                      {"plus", "Plus"},
-                                      {"free", "Free"},
-                                      {"team", "Team"},
-                                      {"business", "Business"},
-                                      {"enterprise", "Enterprise"},
-                                      {"unrecognized", ""}}) {
+    // Synthetic JWT payloads share the email and opening chatgpt_plan_type claim.
+    // Each suffix encodes its plan value and the closing JSON delimiters.
+    const std::string prefix = "x.eyJlbWFpbCI6InF1b3RhQGV4YW1wbGUuY29tIiwiaHR0cHM6Ly9hcGkub3BlbmFp"
+                               "LmNvbS9hdXRoIjp7ImNoYXRncHRfcGxhbl90eXBlIjoi";
+    for (const auto& [suffix, label] : {std::pair{"cHJvIn19", "Pro"},
+                                        {"cHJvbGl0ZSJ9fQ", "Pro Lite"},
+                                        {"cGx1cyJ9fQ", "Plus"},
+                                        {"ZnJlZSJ9fQ", "Free"},
+                                        {"dGVhbSJ9fQ", "Team"},
+                                        {"YnVzaW5lc3MifX0", "Business"},
+                                        {"ZW50ZXJwcmlzZSJ9fQ", "Enterprise"},
+                                        {"dW5yZWNvZ25pemVkIn19", ""}}) {
         Json auth = Json::object(), tokens = Json::object();
-        tokens.set("id_token", Json::str(syntheticJwt(plan)));
+        tokens.set("id_token", Json::str(prefix + suffix + ".y"));
         auth.set("tokens", std::move(tokens));
         provider::readCodexIdentity(auth, c);
         check(c.email == "quota@example.com" && c.tier == label, "Codex JWT identity and tier");

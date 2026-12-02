@@ -6,10 +6,12 @@
 #include <csignal>
 #include <cstring>
 #include <crt_externs.h>
+#include <exception>
 #include <fcntl.h>
 #include <libproc.h>
 #include <map>
 #include <poll.h>
+#include <ranges>
 #include <spawn.h>
 #include <string_view>
 #include <sys/sysctl.h>
@@ -20,16 +22,12 @@ namespace qg {
 std::wstring cliSearchPath() {
     std::vector<std::wstring> dirs;
     auto add = [&](std::wstring_view dir) {
-        if (dir.starts_with(L'/') && dir.find(L':') == dir.npos && std::find(dirs.begin(), dirs.end(), dir) == dirs.end())
+        if (dir.starts_with(L'/') && dir.find(L':') == dir.npos && std::ranges::find(dirs, dir) == dirs.end())
             dirs.emplace_back(dir);
     };
     const auto path = environment(L"PATH");
-    for (std::wstring_view remaining(path); !remaining.empty();) {
-        const auto colon = remaining.find(L':');
-        add(remaining.substr(0, colon));
-        if (colon == remaining.npos) break;
-        remaining.remove_prefix(colon + 1);
-    }
+    for (const auto part : path | std::views::split(L':'))
+        add(std::wstring_view(part.begin(), part.end()));
     add(L"/opt/homebrew/bin");
     add(L"/usr/local/bin");
     const auto home = environment(L"HOME");

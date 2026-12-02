@@ -2,7 +2,7 @@
 #include "PreviewSamples.h"
 #include "StressPreviews.h"
 #include "app/Relaunch.h"
-#include "ui/HoverBarWindow.h"
+#include "ui/TooltipWindow.h"
 #include "ui/PopupMenuWindow.h"
 #include "ui/RenderGraphics.h"
 #include "platform/FileSystem.h"
@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <ctime>
 #include <exception>
 #include <vector>
 

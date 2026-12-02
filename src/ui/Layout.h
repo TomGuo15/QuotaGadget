@@ -1,8 +1,8 @@
 #pragma once
 #include "core/Config.h"
+#include "Reorder.h"
 #include "Theme.h"
 #include <array>
-#include "Reorder.h"
 
 namespace qg {
 
@@ -79,12 +79,6 @@ enum class Mark {
 };
 enum class Align { Left, Center, Right };
 struct Item {
-    Item();
-    Item(const Item&);
-    Item(Item&&) noexcept;
-    Item& operator=(const Item&);
-    Item& operator=(Item&&) noexcept;
-    ~Item();
     Mark mark{};
     Rect rect;
     Ink ink{};
@@ -103,10 +97,9 @@ struct Region {
     bool clipped{};
 };
 struct Layout {
-    Layout();
-    Layout(Layout&&) noexcept;
-    Layout& operator=(Layout&&) noexcept;
-    ~Layout();
+    Layout() = default;
+    Layout(Layout&&) noexcept = default;
+    Layout& operator=(Layout&&) noexcept = default;
     float width = 286, height{}, maxScroll{}, scroll{};
     bool light{}, glass = true;
     float cornerRadius = 16;
@@ -129,7 +122,8 @@ using MenuItems = std::array<MenuItem, 6>;
 MenuItems buildWidgetContextMenu(bool compact);
 MenuItems buildTrayContextMenu(bool visible, bool compact);
 std::wstring formatAccountTooltip(const AccountRow&, int64_t now);
-std::wstring formatTraySummary(const std::vector<AccountRow>&, int64_t now, size_t maxChars = 127);
+std::string_view shortAccountLabel(const std::vector<AccountRow>&, size_t index);
+std::wstring formatTraySummary(const std::vector<AccountRow>&, size_t maxChars = 127);
 std::wstring quotaWindowLabel(std::string_view name);
 Layout makeSettingsLayout(const AppConfig&, const View&);
 

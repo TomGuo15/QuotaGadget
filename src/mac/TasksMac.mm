@@ -1,4 +1,5 @@
 #import "MacApp.h"
+#include "platform/AppInstall.h"
 #include <crt_externs.h>
 #include <spawn.h>
 
@@ -32,8 +33,8 @@ using namespace qg;
         add->cancelled = job->cancel.token().stop_requested();
     const auto effects = model->acceptWorkerResult(job->result, nowEpochSeconds());
     if (effects.relaunch) {
-        const auto exe = wideToUtf8(joinPath(installedAppPath(), L"Contents/MacOS/QuotaGadget"));
-        char* argv[]{const_cast<char*>(exe.c_str()), nullptr};
+        auto exe = wideToUtf8(joinPath(installedAppPath(), L"Contents/MacOS/QuotaGadget"));
+        char* argv[]{exe.data(), nullptr};
         pid_t pid;
         posix_spawnattr_t attr;
         bool spawned = false;

@@ -2,6 +2,7 @@
 #include "platform/Process.h"
 #include <cstdlib>
 #include <future>
+#include <stdexcept>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -58,6 +59,8 @@ void filesAndFlags(const Fixture& f) {
 
     const auto profiles = joinPath(data, L"profiles");
     const auto leaf = randomPathId();
+    require(leaf.size() == 32 && leaf.find_first_not_of(L"0123456789abcdef") == leaf.npos,
+            "generate a lowercase hexadecimal profile ID without separators");
     const auto profile = joinPath(profiles, leaf);
     require(ownedProfilePath(data, profile), "accept new owned profile");
     createDirectories(profile);

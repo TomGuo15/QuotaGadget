@@ -1,5 +1,7 @@
 #include "LayoutBuilder.h"
 #include "core/Scheduler.h"
+#include "providers/ProviderCommon.h"
+#include <algorithm>
 #include <cmath>
 #include <ctime>
 
@@ -48,7 +50,7 @@ std::wstring dateText(const std::tm& time) {
     return date;
 }
 std::wstring percent(const QuotaWindow& window) {
-    auto label = wideNumber(remainingPercent(window));
+    auto label = std::to_wstring(remainingPercent(window));
     label += L'%';
     return label;
 }
@@ -77,8 +79,8 @@ struct GadgetBuilder : Builder {
     const AppConfig& cfg;
     const View& v;
     GadgetBuilder(const AppConfig& config, const View& view) : Builder(view.light), cfg(config), v(view) {}
-    void quotaPercent(Rect r, const QuotaWindow& w, Align align, float size = 12) {
-        auto& pct = text(r, percent(w), size, Ink::Primary, true, align);
+    void quotaPercent(Rect r, const QuotaWindow& w, Align align) {
+        auto& pct = text(r, percent(w), 12, Ink::Primary, true, align);
         pct.mono = true;
         pct.rgb = quotaGradient(v.light, static_cast<float>(remainingPercent(w)) / 100);
     }
@@ -219,7 +221,7 @@ struct GadgetBuilder : Builder {
             gaugeIcon(row.account.provider, windows, {x, 7, 26, 26}, 2.8f, 13, row.quota.savedResets);
             const Rect value{x + 29, 5, 36, out.height - 10};
             if (const auto* primary = windows.week ? windows.week : windows.single())
-                quotaPercent(value, *primary, Align::Left, 12);
+                quotaPercent(value, *primary, Align::Left);
             else
                 text(value, L"—", 12, Ink::SecondaryText);
             region({x, 0, pitch, out.height}, Action::Detail, {}, static_cast<int>(i));
@@ -310,7 +312,22 @@ std::wstring formatAccountTooltip(const AccountRow& row, int64_t now) {
     return tip;
 }
 
-std::wstring formatTraySummary(const std::vector<AccountRow>& rows, int64_t, size_t maxChars) {
+std::string_view shortAccountLabel(const std::vector<AccountRow>& rows, size_t index) {
+    const auto& row = rows.at(index);
+    const std::string_view email = row.quota.email;
+    if (email.empty()) return providerName(row.account.provider);
+    const auto prefix = email.substr(0, email.find('@'));
+    const auto wide = utf8ToWide(prefix);
+    for (const auto& other : rows) {
+        const std::string_view otherEmail = other.quota.email;
+        if (&other != &row && equalAsciiFolded(wide, utf8ToWide(otherEmail.substr(0, otherEmail.find('@')))) &&
+            !sameAccountEmail(row.quota.email, other.quota.email))
+            return email;
+    }
+    return prefix;
+}
+
+std::wstring formatTraySummary(const std::vector<AccountRow>& rows, size_t maxChars) {
     std::wstring result;
     bool truncated = false;
     const auto append = [&](std::wstring_view token, bool last) {

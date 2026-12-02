@@ -1,22 +1,12 @@
 #include "ProviderCommon.h"
 #include "platform/Process.h"
 #include <algorithm>
-#include <cmath>
-#include <cstdlib>
-#include <stdexcept>
+#include <exception>
 
 namespace qg {
 
 namespace {
 using namespace provider;
-void sortExpiries(std::vector<int64_t>& expiries) {
-    if (expiries.size() < 2) return;
-    std::qsort(expiries.data(), expiries.size(), sizeof(int64_t), [](const void* a, const void* b) {
-        const auto left = *static_cast<const int64_t*>(a), right = *static_cast<const int64_t*>(b);
-        return (left > right) - (left < right);
-    });
-}
-
 Json claims(std::string_view jwt) {
     const auto a = jwt.find('.'), b = jwt.find('.', a == jwt.npos ? 0 : a + 1);
     if (a == jwt.npos || b == jwt.npos || jwt.find('.', b + 1) != jwt.npos || b - a > 65536) return {};
@@ -135,7 +125,7 @@ std::optional<AccountQuota> provider::fetchCodexCli(const AccountSpec& account, 
             const auto expiry = integer(credit["expiresAt"], 253402300799LL);
             if (expiry > 0 && credit["status"].stringView() == "available") quota.resetExpiries.push_back(expiry);
         }
-        sortExpiries(quota.resetExpiries);
+        std::ranges::sort(quota.resetExpiries);
     }
     return quota;
 }
@@ -151,7 +141,7 @@ void provider::loadCodexResetCredits(AccountQuota& q, const Json& auth, CancelTo
                 if (count && expiry && credit["status"].stringView() == "available")
                     q.resetExpiries.push_back(expiry);
             }
-            sortExpiries(q.resetExpiries);
+            std::ranges::sort(q.resetExpiries);
         }
     }
 }

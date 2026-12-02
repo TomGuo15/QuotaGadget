@@ -1,6 +1,9 @@
 #pragma once
 
-#include "Handles.h"
+#ifdef _WIN32
+#include <windows.h>
+#include <string>
+#endif
 
 namespace qg {
 
@@ -12,7 +15,7 @@ bool systemUsesLightTheme(const wchar_t* value);
 
 class TrayIcon {
 public:
-    bool update(HWND window, UINT dpi, UINT message, bool light, const wchar_t* tip);
+    void update(HWND window, UINT dpi, UINT message, bool light, const wchar_t* tip);
     void remove(HWND window);
     void reset() noexcept { installed = false; }
     explicit operator bool() const noexcept { return installed; }

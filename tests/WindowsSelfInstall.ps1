@@ -154,12 +154,16 @@ try {
 
     $installDir = Join-Path $fixture 'obstructed install'
     'obstruction' | Set-Content -LiteralPath $installDir
+    'stale' | Set-Content -LiteralPath "$download.old", "$download.new"
     $inPlace = Start-FixtureProcess $download
     [void](Get-WidgetWindow $inPlace)
     if ($inPlace.Path -ne $download -or (Get-Content -LiteralPath $installDir) -ne 'obstruction') {
         throw 'Staging failure did not preserve the obstruction and run the downloaded image in place.'
     }
-    Write-Host 'PASS an obstructed install directory leaves the downloaded widget running in place'
+    if ((Test-Path -LiteralPath "$download.old") -or (Test-Path -LiteralPath "$download.new")) {
+        throw 'In-place startup did not clean the stale update files beside the running image.'
+    }
+    Write-Host 'PASS an obstructed install directory runs the downloaded widget in place and cleans its stale update files'
 } finally {
     # Stop directly launched processes before locating any child left by an interrupted download test.
     foreach ($process in $processes) {

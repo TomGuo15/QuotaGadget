@@ -4,7 +4,7 @@
 #include "ui/LayoutBuilder.h"
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
-#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>

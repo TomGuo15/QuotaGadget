@@ -1,6 +1,5 @@
 #pragma once
 #import <AppKit/AppKit.h>
-#include "RendererMac.h"
 #include "ui/AppModel.h"
 #include "platform/Handles.h"
 #include <memory>

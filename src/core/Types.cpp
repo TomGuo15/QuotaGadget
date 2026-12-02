@@ -2,6 +2,7 @@
 #include "Error.h"
 
 #include <algorithm>
+#include <charconv>
 #include <stdexcept>
 
 #ifdef _WINDOWS_
@@ -11,10 +12,6 @@
 namespace qg {
 namespace {
 
-[[noreturn]] void invalidEncoding() {
-    fail("Invalid Unicode text");
-}
-
 bool separator(wchar_t ch) {
 #ifdef _WIN32
     return ch == L'\\' || ch == L'/';
@@ -23,93 +20,23 @@ bool separator(wchar_t ch) {
 #endif
 }
 
-bool equalFolded(std::wstring_view left, std::wstring_view right) {
+} // namespace
+
+bool equalAsciiFolded(std::wstring_view left, std::wstring_view right) {
     const auto fold = [](wchar_t ch) { return ch >= L'A' && ch <= L'Z' ? ch + (L'a' - L'A') : ch; };
     return std::ranges::equal(left, right, {}, fold, fold);
 }
-
-} // namespace
 
 void fail(const char* message) {
     throw std::runtime_error(message);
 }
 
 void appendNumber(std::wstring& text, uint64_t value, unsigned minDigits) {
-    wchar_t storage[20];
-    auto end = storage + std::size(storage);
-    auto write = end;
-    do {
-        *--write = static_cast<wchar_t>(L'0' + value % 10);
-        value /= 10;
-    } while (value);
-    const auto digits = static_cast<unsigned>(end - write);
-    if (digits < minDigits) text.append(minDigits - digits, L'0');
-    text.append(write, digits);
-}
-
-std::wstring wideNumber(uint64_t value) {
-    std::wstring result;
-    appendNumber(result, value);
-    return result;
-}
-
-std::wstring utf8ToWide(std::string_view text) {
-    std::wstring result;
-    result.reserve(text.size());
-    size_t index = 0;
-    while (index < text.size()) {
-        const unsigned first = static_cast<unsigned char>(text[index++]);
-        unsigned code = first;
-        if (first >= 0x80) {
-            if (first < 0xc2 || first > 0xf4) invalidEncoding();
-            const unsigned tails = first < 0xe0 ? 1 : first < 0xf0 ? 2 : 3;
-            if (text.size() - index < tails) invalidEncoding();
-            code = first & (0x7f >> (tails + 1));
-            for (unsigned tail = 0; tail < tails; ++tail) {
-                const unsigned byte = static_cast<unsigned char>(text[index++]);
-                if ((byte & 0xc0) != 0x80) invalidEncoding();
-                code = (code << 6) | (byte & 0x3f);
-            }
-            if ((tails == 2 && code < 0x800) || (tails == 3 && code < 0x10000) ||
-                (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff)
-                invalidEncoding();
-        }
-        if constexpr (sizeof(wchar_t) == 2) {
-            if (code > 0xffff) {
-                code -= 0x10000;
-                result.push_back(static_cast<wchar_t>(0xd800 + (code >> 10)));
-                code = 0xdc00 + (code & 0x3ff);
-            }
-        }
-        result.push_back(static_cast<wchar_t>(code));
-    }
-    return result;
-}
-
-std::string wideToUtf8(std::wstring_view text) {
-    std::string result;
-    result.reserve(text.size());
-    for (size_t index = 0; index < text.size(); ++index) {
-        unsigned code = static_cast<unsigned>(text[index]);
-        if constexpr (sizeof(wchar_t) == 2) {
-            if (code >= 0xd800 && code <= 0xdbff) {
-                if (++index == text.size()) invalidEncoding();
-                const auto low = static_cast<unsigned>(text[index]);
-                if (low < 0xdc00 || low > 0xdfff) invalidEncoding();
-                code = 0x10000 + ((code - 0xd800) << 10) + low - 0xdc00;
-            }
-        }
-        if ((code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff) invalidEncoding();
-        if (code < 0x80) {
-            result.push_back(static_cast<char>(code));
-        } else {
-            unsigned tails = code < 0x800 ? 1 : code < 0x10000 ? 2 : 3;
-            const unsigned lead = tails == 1 ? 0xc0 : tails == 2 ? 0xe0 : 0xf0;
-            result.push_back(static_cast<char>(lead | (code >> (6 * tails))));
-            while (tails) result.push_back(static_cast<char>(0x80 | ((code >> (6 * --tails)) & 0x3f)));
-        }
-    }
-    return result;
+    char digits[20]; // UINT64_MAX has 20 decimal digits.
+    const auto end = std::to_chars(digits, digits + sizeof(digits), value).ptr;
+    const auto length = static_cast<unsigned>(end - digits);
+    if (length < minDigits) text.append(minDigits - length, L'0');
+    text.append(digits, end);
 }
 
 std::wstring_view pathRoot(std::wstring_view path) {
@@ -178,33 +105,15 @@ std::wstring_view fileExtension(std::wstring_view path) {
     return dot == name.npos || dot == 0 || name == L".." ? std::wstring_view{} : name.substr(dot);
 }
 
-AccountSpec::AccountSpec() = default;
 AccountSpec::AccountSpec(ProviderKind provider, std::wstring_view profile)
     : provider(provider), profileDir(profile) {}
-AccountSpec::AccountSpec(const AccountSpec&) = default;
-AccountSpec::AccountSpec(AccountSpec&&) noexcept = default;
-AccountSpec& AccountSpec::operator=(const AccountSpec&) = default;
-AccountSpec& AccountSpec::operator=(AccountSpec&&) noexcept = default;
-AccountSpec::~AccountSpec() = default;
-
-AccountQuota::AccountQuota() = default;
-AccountQuota::AccountQuota(const AccountQuota&) = default;
-AccountQuota::AccountQuota(AccountQuota&&) noexcept = default;
-AccountQuota& AccountQuota::operator=(const AccountQuota&) = default;
-AccountQuota& AccountQuota::operator=(AccountQuota&&) noexcept = default;
-AccountQuota::~AccountQuota() = default;
 
 QuotaWindow::QuotaWindow(std::string_view name, double usedPercent, int64_t resetEpoch)
     : name(name), usedPercent(usedPercent), resetEpoch(resetEpoch) {}
-QuotaWindow::QuotaWindow(const QuotaWindow&) = default;
-QuotaWindow::QuotaWindow(QuotaWindow&&) noexcept = default;
-QuotaWindow& QuotaWindow::operator=(const QuotaWindow&) = default;
-QuotaWindow& QuotaWindow::operator=(QuotaWindow&&) noexcept = default;
-QuotaWindow::~QuotaWindow() = default;
 
 bool AccountSpec::operator==(const AccountSpec& other) const {
 #ifdef _WIN32
-    return provider == other.provider && equalFolded(profileDir, other.profileDir);
+    return provider == other.provider && equalAsciiFolded(profileDir, other.profileDir);
 #else
     return provider == other.provider && profileDir == other.profileDir;
 #endif
@@ -244,27 +153,9 @@ unsigned quotaWindowOrder(std::string_view name) {
 }
 
 void orderQuotaWindows(AccountQuota& quota) {
-    auto& windows = quota.windows;
-    for (size_t i = 1; i < windows.size(); ++i) {
-        const auto order = quotaWindowOrder(windows[i].name);
-        for (auto j = i; j > 0 && order < quotaWindowOrder(windows[j - 1].name); --j)
-            std::swap(windows[j], windows[j - 1]);
-    }
-}
-
-std::string_view shortAccountLabel(const std::vector<AccountRow>& rows, size_t index) {
-    const auto& row = rows.at(index);
-    const std::string_view email = row.quota.email;
-    if (email.empty()) return providerName(row.account.provider);
-    const auto prefix = email.substr(0, email.find('@'));
-    const auto wide = utf8ToWide(prefix);
-    for (const auto& other : rows) {
-        const std::string_view otherEmail = other.quota.email;
-        if (&other != &row && equalFolded(wide, utf8ToWide(otherEmail.substr(0, otherEmail.find('@')))) &&
-            !sameAccountEmail(row.quota.email, other.quota.email))
-            return email;
-    }
-    return prefix;
+    std::ranges::stable_sort(quota.windows, {}, [](const QuotaWindow& window) {
+        return quotaWindowOrder(window.name);
+    });
 }
 
 } // namespace qg

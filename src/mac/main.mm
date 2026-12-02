@@ -1,5 +1,6 @@
 #import "MacApp.h"
 #include <cstdio>
+#include <exception>
 
 using namespace qg;
 

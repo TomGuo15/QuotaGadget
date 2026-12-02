@@ -2,8 +2,7 @@
 #include "platform/Process.h"
 #include <algorithm>
 #include <array>
-#include <cmath>
-#include <stdexcept>
+#include <exception>
 
 namespace qg {
 
@@ -17,8 +16,7 @@ void addFraction(AccountQuota& q, std::string_view name, const Json& bucket, boo
     if (name.empty() || !enabled(bucket) || !(n >= 0 && n <= 1)) return;
     QuotaWindow w{name, 100 * (1 - n),
                   parseIsoTimestamp(bucket[desktop ? "resetTime" : "reset_time"].stringView())};
-    auto it =
-        std::find_if(q.windows.begin(), q.windows.end(), [&](const QuotaWindow& a) { return a.name == name; });
+    auto it = std::ranges::find(q.windows, name, &QuotaWindow::name);
     if (it == q.windows.end())
         q.windows.push_back(std::move(w));
     else if (it->usedPercent < w.usedPercent || (it->usedPercent == w.usedPercent && !it->resetEpoch))
@@ -92,15 +90,13 @@ std::array<HubFile, 10> hubs() {
                 !entry.name.ends_with(L".json"))
                 return;
             auto path = joinPath(dir, entry.name);
-            for (size_t index = 0; index < matches.size(); ++index) {
-                auto& match = matches[index];
-                if (match.path.empty() || entry.modified > match.modified ||
-                    (entry.modified == match.modified && path >= match.path)) {
-                    for (auto last = matches.size() - 1; last > index; --last)
-                        matches[last] = std::move(matches[last - 1]);
-                    match = {entry.modified, std::move(path)};
-                    break;
-                }
+            const auto position = std::ranges::find_if(matches, [&](const HubFile& match) {
+                return match.path.empty() || entry.modified > match.modified ||
+                       (entry.modified == match.modified && path >= match.path);
+            });
+            if (position != matches.end()) {
+                std::move_backward(position, matches.end() - 1, matches.end());
+                *position = {entry.modified, std::move(path)};
             }
         });
     }
@@ -160,7 +156,8 @@ AccountQuota provider::parseDaemon(const Json& summary, const Json& data) {
 std::string provider::displayTier(const Json& data) {
     return formatTier(data["_meta"]["antigravity"]["tier"]);
 }
-std::optional<AccountQuota> provider::daemonQuota(CancelToken stop) {
+namespace {
+std::optional<AccountQuota> daemonQuota(CancelToken stop) {
     const auto deadline = steadyMillis() + 14000;
     for (const auto& f : hubs()) {
         if (f.path.empty() || stop.stop_requested() || steadyMillis() >= deadline) break;
@@ -191,6 +188,8 @@ std::optional<AccountQuota> provider::daemonQuota(CancelToken stop) {
     }
     return {};
 }
+} // namespace
+
 bool provider::hasAntigravityDesktop() {
 #ifdef __APPLE__
     const auto app = under(L"HOME", L"Applications/Antigravity.app");

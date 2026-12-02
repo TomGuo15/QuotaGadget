@@ -8,13 +8,13 @@
 #include <climits>
 #include <cstdlib>
 #include <dirent.h>
+#include <exception>
 #include <fcntl.h>
 #include <filesystem>
 #include <memory>
 #include <poll.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <uuid/uuid.h>
 
 namespace qg {
 namespace {
@@ -126,11 +126,8 @@ SrwLockGuard::SrwLockGuard(SrwLock& lock, CancelToken stop) noexcept {
         if (stop.wait(25)) return;
     }
 }
-SrwLockGuard::SrwLockGuard(SrwLock& lock, bool tryOnly) noexcept {
-    if (tryOnly) {
-        if (!lock.lock.try_lock()) return;
-    } else lock.lock.lock();
-    owner = &lock;
+SrwLockGuard::SrwLockGuard(SrwLock& lock, std::try_to_lock_t) noexcept {
+    if (lock.lock.try_lock()) owner = &lock;
 }
 SrwLockGuard::~SrwLockGuard() { if (owner) owner->lock.unlock(); }
 
@@ -156,11 +153,7 @@ std::wstring temporaryDirectory() {
     return path;
 }
 std::wstring randomPathId() {
-    uuid_t uuid;
-    uuid_generate_random(uuid);
-    char text[37];
-    uuid_unparse_lower(uuid, text);
-    auto id = utf8ToWide(text);
+    auto id = utf8ToWide(NSUUID.UUID.UUIDString.lowercaseString.UTF8String);
     std::erase(id, L'-');
     return id;
 }

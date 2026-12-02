@@ -2,6 +2,7 @@
 
 #include "Handles.h"
 #include "core/Json.h"
+#include <exception>
 
 namespace qg {
 

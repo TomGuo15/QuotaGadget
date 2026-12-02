@@ -2,6 +2,8 @@
 #include "core/Types.h"
 #import <Foundation/Foundation.h>
 #include <CommonCrypto/CommonDigest.h>
+#include <cerrno>
+#include <cstdlib>
 #include <signal.h>
 #include <sys/mount.h>
 #include <sys/stat.h>

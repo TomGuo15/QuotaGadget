@@ -1,6 +1,7 @@
 #include "Json.h"
 #include "core/Error.h"
-#include <stdexcept>
+#include "Utf8.h"
+#include <charconv>
 
 #ifdef _WINDOWS_
 #error "core must not include Win32 headers"
@@ -23,33 +24,17 @@ class JsonReader {
         return true;
     }
     void space() {
-        while (pos < input.size() && std::string_view(" \t\r\n").find(peek()) != std::string_view::npos) ++pos;
+        const auto next = input.find_first_not_of(" \t\r\n", pos);
+        pos = next == input.npos ? input.size() : next;
     }
     unsigned hex() {
-        unsigned code = 0;
-        for (int i = 0; i < 4; ++i) {
-            char c = peek();
-            if (c >= '0' && c <= '9')
-                code = code * 16 + c - '0';
-            else if (c >= 'a' && c <= 'f')
-                code = code * 16 + c - 'a' + 10;
-            else if (c >= 'A' && c <= 'F')
-                code = code * 16 + c - 'A' + 10;
-            else
-                invalid();
-            ++pos;
-        }
+        const auto digits = input.substr(pos, 4);
+        unsigned code{};
+        const auto end = digits.data() + digits.size();
+        const auto parsed = std::from_chars(digits.data(), end, code, 16);
+        if (digits.size() != 4 || parsed.ec != std::errc{} || parsed.ptr != end) invalid();
+        pos += 4;
         return code;
-    }
-    static void encode(std::string& out, unsigned u) {
-        if (u < 128)
-            out += static_cast<char>(u);
-        else {
-            unsigned tails = u < 0x800 ? 1 : u < 0x10000 ? 2 : 3;
-            unsigned lead = tails == 1 ? 0xc0 : tails == 2 ? 0xe0 : 0xf0;
-            out += static_cast<char>(lead | (u >> (6 * tails)));
-            while (tails) out += static_cast<char>(0x80 | ((u >> (6 * --tails)) & 63));
-        }
     }
     std::string string() {
         if (!take('"')) invalid();
@@ -57,22 +42,14 @@ class JsonReader {
         while (!take('"')) {
             unsigned c = static_cast<unsigned char>(peek());
             if (c < 32) invalid();
-            ++pos;
             if (c >= 128) {
-                unsigned tails = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
-                if (c < 0xc2 || c > 0xf4) invalid();
-                unsigned u = c & (0x7f >> (tails + 1));
-                for (unsigned i = 0; i < tails; ++i) {
-                    unsigned b = static_cast<unsigned char>(peek());
-                    if ((b & 0xc0) != 0x80) invalid();
-                    ++pos;
-                    u = (u << 6) | (b & 63);
-                }
-                if ((tails == 2 && u < 0x800) || (tails == 3 && u < 0x10000) || (u >= 0xd800 && u <= 0xdfff) ||
-                    u > 0x10ffff)
-                    invalid();
-                encode(out, u);
-            } else if (c != '\\')
+                const auto start = pos;
+                readUtf8Scalar(input, pos);
+                out.append(input.substr(start, pos - start));
+                continue;
+            }
+            ++pos;
+            if (c != '\\')
                 out += static_cast<char>(c);
             else {
                 char e = peek();
@@ -87,7 +64,7 @@ class JsonReader {
                         u = 0x10000 + ((u - 0xd800) << 10) + low - 0xdc00;
                     } else if (u >= 0xdc00 && u <= 0xdfff)
                         invalid();
-                    encode(out, u);
+                    appendUtf8Scalar(out, u);
                 } else {
                     constexpr std::string_view escapes = "\"\\/bfnrt";
                     auto index = escapes.find(e);

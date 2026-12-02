@@ -1,4 +1,5 @@
 #include "LayoutBuilder.h"
+#include <algorithm>
 
 namespace qg {
 
@@ -26,18 +27,6 @@ void View::setFace(Face next) {
     scroll = 0;
     setPointer({});
 }
-
-Item::Item() = default;
-Item::Item(const Item&) = default;
-Item::Item(Item&&) noexcept = default;
-Item& Item::operator=(const Item&) = default;
-Item& Item::operator=(Item&&) noexcept = default;
-Item::~Item() = default;
-
-Layout::Layout() = default;
-Layout::Layout(Layout&&) noexcept = default;
-Layout& Layout::operator=(Layout&&) noexcept = default;
-Layout::~Layout() = default;
 
 Mark providerMark(ProviderKind p) {
     if (p == ProviderKind::Codex) return Mark::Codex;

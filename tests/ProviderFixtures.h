@@ -22,9 +22,7 @@ struct Temporary {
 struct Variable {
     const wchar_t* key;
     std::wstring previous;
-    Variable(const wchar_t* k, const fs::path& value) : key(k) {
-        wchar_t old[32768]{};
-        if (GetEnvironmentVariableW(key, old, static_cast<DWORD>(std::size(old)))) previous = old;
+    Variable(const wchar_t* k, const fs::path& value) : key(k), previous(environment(k)) {
         check(SetEnvironmentVariableW(key, value.c_str()) != FALSE, "provider fixture environment");
     }
     ~Variable() { SetEnvironmentVariableW(key, previous.empty() ? nullptr : previous.c_str()); }

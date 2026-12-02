@@ -10,9 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <iterator>
-#ifdef _WIN32
-#include <objbase.h>
-#endif
+#include <stdexcept>
 #include <thread>
 #include <filesystem>
 
@@ -29,14 +27,7 @@ void require(bool condition, const char* message) {
 struct Fixture {
     fs::path root;
     Fixture() {
-#ifdef _WIN32
-        GUID id{};
-        wchar_t name[40]{};
-        require(SUCCEEDED(CoCreateGuid(&id)) && StringFromGUID2(id, name, 40), "create fixture ID");
-        root = fs::temp_directory_path() / (std::wstring(L"quota-updater-") + name);
-#else
         root = fs::canonical(fs::temp_directory_path()) / wideToUtf8(randomPathId());
-#endif
         fs::create_directory(root);
     }
     ~Fixture() {
@@ -53,11 +44,8 @@ struct Fixture {
 struct Env {
     const wchar_t* key;
     std::wstring saved;
-    Env(const wchar_t* variable, const fs::path& path) : key(variable) {
-        wchar_t buffer[32768]{};
-        const auto size = GetEnvironmentVariableW(key, buffer, static_cast<DWORD>(std::size(buffer)));
-        require(size < std::size(buffer) && SetEnvironmentVariableW(key, path.c_str()), "set fixture environment");
-        saved.assign(buffer, size);
+    Env(const wchar_t* variable, const fs::path& path) : key(variable), saved(environment(variable)) {
+        require(SetEnvironmentVariableW(key, path.c_str()) != FALSE, "set fixture environment");
     }
     ~Env() { SetEnvironmentVariableW(key, saved.empty() ? nullptr : saved.c_str()); }
 };

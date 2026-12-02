@@ -1,27 +1,23 @@
 #include "providers/ProviderCommon.h"
 #include "platform/Process.h"
-#include <climits>
-#include <cstdlib>
-#include <sys/stat.h>
+#include <filesystem>
+#include <ranges>
 
 namespace qg {
 namespace {
-std::wstring executableIn(std::wstring_view remaining, const std::wstring& name) {
-    while (!remaining.empty()) {
-        const auto colon = remaining.find(L':');
-        const auto dir = remaining.substr(0, colon);
-        if (dir.starts_with(L"/")) {
+std::wstring executableIn(std::wstring_view path, std::wstring_view name) {
+    for (const auto part : path | std::views::split(L':')) {
+        const std::wstring_view dir(part.begin(), part.end());
+        if (dir.starts_with(L'/')) {
             auto candidate = joinPath(dir, name);
             if (isExecutable(candidate)) return candidate;
         }
-        if (colon == remaining.npos) break;
-        remaining.remove_prefix(colon + 1);
     }
     return {};
 }
 } // namespace
 
-std::wstring provider::findExecutableOnPath(const std::wstring& name) {
+std::wstring provider::findExecutableOnPath(std::wstring_view name) {
     return executableIn(cliSearchPath(), name);
 }
 
@@ -47,9 +43,10 @@ std::wstring provider::findProviderCli(ProviderKind p) {
 }
 
 bool provider::desktopManaged(const std::wstring& cli) {
-    char resolved[PATH_MAX];
-    if (!realpath(wideToUtf8(cli).c_str(), resolved)) return false;
-    const auto path = utf8ToWide(resolved);
+    std::error_code error;
+    const auto resolved = std::filesystem::canonical(wideToUtf8(cli), error);
+    if (error) return false;
+    const auto path = utf8ToWide(resolved.native());
     auto claude = provider::under(L"HOME", L"Library/Application Support/Claude/claude-code");
     return path.find(L".app/Contents/") != path.npos ||
            (!claude.empty() && path.starts_with(claude + L'/'));
@@ -59,10 +56,8 @@ std::optional<std::string> provider::runCodexUpdate(const std::wstring& cli, con
                                                     CancelToken stop, uint64_t deadline) {
     const auto prefix = parentPath(dir);
     const auto package = joinPath(prefix, L"lib/node_modules/@openai/codex/bin/codex.js");
-    struct stat installed{}, npmEntry{};
-    if (fileName(dir) == L"bin" && stat(wideToUtf8(cli).c_str(), &installed) == 0 &&
-        stat(wideToUtf8(package).c_str(), &npmEntry) == 0 && installed.st_dev == npmEntry.st_dev &&
-        installed.st_ino == npmEntry.st_ino) {
+    std::error_code error;
+    if (fileName(dir) == L"bin" && std::filesystem::equivalent(wideToUtf8(cli), wideToUtf8(package), error)) {
         const auto npm = findExecutableOnPath(L"npm");
         if (npm.empty()) return {};
         return runHiddenProcess(npm, ProcessMode::Update, dir, {{L"npm_config_prefix", prefix}},

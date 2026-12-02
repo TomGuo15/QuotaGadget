@@ -7,6 +7,7 @@
 #include <memory>
 #include <numbers>
 #include <stdexcept>
+#include <type_traits>
 
 namespace qg {
 namespace {

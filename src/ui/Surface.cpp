@@ -1,4 +1,5 @@
 #include "Surface.h"
+#include <d3d11.h>
 #include <dwmapi.h>
 
 namespace qg {

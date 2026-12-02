@@ -1,18 +1,8 @@
-#include <winsock2.h>
 #include "ProviderFixtures.h"
-#include <windows.h>
-#include <objbase.h>
-#include <array>
 #include <chrono>
-#include <stdexcept>
 #include <thread>
-#include <filesystem>
 
 namespace qg::test {
-
-namespace fs = std::filesystem;
-
-#pragma comment(lib, "ws2_32.lib")
 
 void providerLoginTests() {
     Temporary t;

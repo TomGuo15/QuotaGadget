@@ -5,10 +5,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <numbers>
-#include <tuple>
 
 namespace qg {
 
@@ -105,12 +102,12 @@ struct Renderer::State {
         initializeText();
         if (!wic) wic = imaging();
     }
-    IDWriteTextFormat* textFormat(const Item& e, const FontKey& key) {
+    IDWriteTextFormat* textFormat(const FontKey& key) {
         const auto stored =
             std::find_if(fonts.begin(), fonts.end(), [&](const auto& entry) { return entry.font == key; });
         if (stored != fonts.end()) return static_cast<IDWriteTextFormat*>(stored->resource.Get());
         ComPtr<IDWriteTextFormat> font;
-        if (e.mono && !monoFamily) {
+        if (key.mono && !monoFamily) {
             ComPtr<IDWriteFontCollection> families;
             check(write->GetSystemFontCollection(&families));
             monoFamily = L"Segoe UI Variable Text";
@@ -124,13 +121,13 @@ struct Renderer::State {
                 }
             }
         }
-        check(write->CreateTextFormat(e.mono ? monoFamily : L"Segoe UI Variable Text", nullptr,
-                                      e.bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
-                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, e.size, L"en-US",
+        check(write->CreateTextFormat(key.mono ? monoFamily : L"Segoe UI Variable Text", nullptr,
+                                      key.bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, key.size, L"en-US",
                                       &font));
         check(font->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER));
-        check(font->SetTextAlignment(e.align == Align::Left    ? DWRITE_TEXT_ALIGNMENT_LEADING
-                                     : e.align == Align::Right ? DWRITE_TEXT_ALIGNMENT_TRAILING
+        check(font->SetTextAlignment(key.align == Align::Left    ? DWRITE_TEXT_ALIGNMENT_LEADING
+                                     : key.align == Align::Right ? DWRITE_TEXT_ALIGNMENT_TRAILING
                                                                : DWRITE_TEXT_ALIGNMENT_CENTER));
         check(font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
         ComPtr<IDWriteInlineObject> ellipsis;
@@ -146,7 +143,7 @@ struct Renderer::State {
     ComPtr<IDWriteTextLayout> createTextLayout(const Item& e, const FontKey& key, float width, float height) {
         const auto length = static_cast<UINT32>(e.text.size());
         ComPtr<IDWriteTextLayout> layout;
-        check(write->CreateTextLayout(e.text.data(), length, textFormat(e, key), width, height, &layout));
+        check(write->CreateTextLayout(e.text.data(), length, textFormat(key), width, height, &layout));
         if (e.wrap) {
             check(layout->SetWordWrapping(DWRITE_WORD_WRAPPING_CHARACTER));
             const DWRITE_TRIMMING trim{};

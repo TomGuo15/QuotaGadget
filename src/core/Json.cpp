@@ -13,7 +13,6 @@
 #include <charconv>
 #endif
 #include <cmath>
-#include <stdexcept>
 
 #ifdef _WINDOWS_
 #error "core must not include Win32 headers"
@@ -42,9 +41,6 @@ const NumericLocale numericLocale;
     fail("Invalid JSON");
 }
 
-} // namespace
-
-namespace {
 void quote(std::string& out, std::string_view value) {
     constexpr char hex[] = "0123456789abcdef";
     out += '"';
@@ -95,10 +91,7 @@ void Json::append(std::string& out) const {
     }
 }
 Json::Json() = default;
-Json::Json(const Json& other) : kind(other.kind), value(other.value), name(other.name) {
-    children.reserve(other.children.size());
-    for (const auto& child : other.children) children.push_back(child);
-}
+Json::Json(const Json&) = default;
 Json::Json(Json&&) noexcept = default;
 Json& Json::operator=(const Json& other) {
     return *this = Json(other);

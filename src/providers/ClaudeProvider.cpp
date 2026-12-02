@@ -1,5 +1,5 @@
 #include "ProviderCommon.h"
-#include <stdexcept>
+#include <exception>
 
 namespace qg {
 

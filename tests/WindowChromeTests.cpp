@@ -84,6 +84,42 @@ void windowChrome() {
     card.model.view.setFace(Face::Settings);
     hoverAction(Action::ReorderAccount);
     require(!card.tooltip.visible(), "Settings reorder-row hover dismisses account detail");
+
+    MONITORINFO monitor{sizeof(monitor), {}, {}, 0};
+    require(GetMonitorInfoW(MonitorFromWindow(popup.hwnd, MONITOR_DEFAULTTONEAREST), &monitor) != FALSE,
+            "query monitor work area for Settings anchor test");
+    card.model.view.setFace(Face::Gadget);
+    card.dpi = dpi;
+    const auto gadgetLayout = makeLayout(card.model.config, card.model.view);
+    const int cornerX = monitor.rcWork.right - card.pixels(gadgetLayout.width);
+    const int cornerY = monitor.rcWork.bottom - card.pixels(gadgetLayout.height);
+    SetWindowPos(popup.hwnd, nullptr, cornerX, cornerY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    card.arrange(true);
+    RECT before{}, inSettings{}, after{};
+    GetWindowRect(popup.hwnd, &before);
+    require(before.left == cornerX && before.top == cornerY, "Gadget starts at the bottom-right corner");
+    card.model.view.setFace(Face::Settings);
+    card.arrange(true);
+    GetWindowRect(popup.hwnd, &inSettings);
+    require(inSettings.left < before.left && inSettings.top < before.top,
+            "Settings shifts inward to stay on screen");
+    card.model.view.setFace(Face::Gadget);
+    card.arrange(true);
+    GetWindowRect(popup.hwnd, &after);
+    require(after.left == before.left && after.top == before.top,
+            "closing Settings restores the pre-Settings corner position");
+
+    card.model.view.setFace(Face::Settings);
+    card.arrange(true);
+    const int movedX = monitor.rcWork.left + 40;
+    const int movedY = monitor.rcWork.top + 40;
+    SetWindowPos(popup.hwnd, nullptr, movedX, movedY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    card.arrange();
+    card.model.view.setFace(Face::Gadget);
+    card.arrange(true);
+    GetWindowRect(popup.hwnd, &after);
+    require(after.left == movedX && after.top == movedY,
+            "moving Settings updates the anchor instead of snapping back");
 }
 
 } // namespace qg::test

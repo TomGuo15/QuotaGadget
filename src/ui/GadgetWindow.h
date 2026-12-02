@@ -44,6 +44,8 @@ private:
     Hit pressed;
     POINT start{};
     RECT atPress{};
+    std::optional<POINT> anchorOrigin;
+    std::optional<POINT> placedOrigin;
     bool captured = false;
     bool moved = false;
     bool animating = false;

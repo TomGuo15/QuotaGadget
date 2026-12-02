@@ -31,9 +31,19 @@ void GadgetWindow::arrange(bool transition) {
     model.view.scroll = layout.scroll;
     const int w = pixels(layout.width), h = pixels(layout.height);
     int x = r.left, y = r.top;
-    if (monitor && !captured) {
-        x = std::clamp<LONG>(x, info.rcWork.left, std::max(info.rcWork.left, info.rcWork.right - w));
-        y = std::clamp<LONG>(y, info.rcWork.top, std::max(info.rcWork.top, info.rcWork.bottom - h));
+    if (!captured) {
+        const bool movedExternally =
+            !placedOrigin || !anchorOrigin || r.left != placedOrigin->x || r.top != placedOrigin->y;
+        if (!movedExternally) {
+            x = anchorOrigin->x;
+            y = anchorOrigin->y;
+        }
+        if (monitor) {
+            x = std::clamp<LONG>(x, info.rcWork.left, std::max(info.rcWork.left, info.rcWork.right - w));
+            y = std::clamp<LONG>(y, info.rcWork.top, std::max(info.rcWork.top, info.rcWork.bottom - h));
+        }
+        if (movedExternally) anchorOrigin = POINT{x, y};
+        placedOrigin = POINT{x, y};
     }
     const bool resized = w != r.right - r.left || h != r.bottom - r.top;
     const bool redraw = resized || transition;

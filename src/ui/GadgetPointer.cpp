@@ -120,6 +120,7 @@ void GadgetWindow::mouseUp(LPARAM lp) {
     hoverBarLeave();
     if (click) activate(released);
     model.view.setPointer(hit(lp));
+    if (savePosition) placedOrigin.reset();
     arrange();
     if (savePosition) {
         RECT r{};

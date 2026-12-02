@@ -178,6 +178,7 @@ void hideChild(NSPanel* p) {
     pressed = {};
     if (moved) {
         moved = false;
+        owner->placedTopLeft.reset();
         [owner arrange];
         const NSRect frame = self.window.frame;
         owner->model->config.left = NSMinX(frame);
@@ -327,7 +328,8 @@ void hideChild(NSPanel* p) {
     const bool firstLayout = layout.height == 0;
     auto primary = NSScreen.screens.firstObject;
     auto screen = firstLayout ? primary : (cardPanel.screen ?: primary);
-    NSPoint topLeft = NSMakePoint(NSMinX(cardPanel.frame), NSMaxY(cardPanel.frame));
+    const NSPoint currentTopLeft = NSMakePoint(NSMinX(cardPanel.frame), NSMaxY(cardPanel.frame));
+    NSPoint topLeft = currentTopLeft;
     if (firstLayout && config.left && config.top) {
         topLeft = NSMakePoint(*config.left, NSMaxY(primary.frame) - *config.top);
         for (NSScreen* candidate in NSScreen.screens) {
@@ -351,10 +353,17 @@ void hideChild(NSPanel* p) {
     state.scroll = layout.scroll;
     if (firstLayout && (!config.left || !config.top))
         topLeft = NSMakePoint(NSMaxX(work) - layout.width - 20, NSMaxY(work) - 20);
+    const bool movedExternally = firstLayout || !placedTopLeft || !anchorTopLeft ||
+        std::abs(currentTopLeft.x - placedTopLeft->x) > 0.5 ||
+        std::abs(currentTopLeft.y - placedTopLeft->y) > 0.5;
+    if (!card->moved && !movedExternally) topLeft = *anchorTopLeft;
     NSRect frame = NSMakeRect(topLeft.x, topLeft.y - layout.height, layout.width, layout.height);
     if (!card->moved) {
         frame.origin.x = std::clamp(frame.origin.x, NSMinX(work), std::max(NSMinX(work), NSMaxX(work) - layout.width));
         frame.origin.y = std::clamp(frame.origin.y, NSMinY(work), std::max(NSMinY(work), NSMaxY(work) - layout.height));
+        const NSPoint clampedTopLeft = NSMakePoint(NSMinX(frame), NSMaxY(frame));
+        if (movedExternally) anchorTopLeft = clampedTopLeft;
+        placedTopLeft = clampedTopLeft;
     }
     const bool resized = !NSEqualSizes(frame.size, cardPanel.frame.size);
     if (!NSEqualRects(frame, cardPanel.frame)) [cardPanel setFrame:frame display:YES];

@@ -83,6 +83,7 @@ LRESULT GadgetWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
             auto* suggested = reinterpret_cast<RECT*>(lp);
             SetWindowPos(hwnd, nullptr, suggested->left, suggested->top, 0, 0,
                          SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+            placedOrigin.reset();
         }
         arrange(true);
         updateTray();

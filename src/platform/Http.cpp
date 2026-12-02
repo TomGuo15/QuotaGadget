@@ -11,7 +11,7 @@ RawHttpReply request(const wchar_t* host, const std::wstring& path, const std::w
     const auto deadline = steadyMillis() + budget;
     if (stop.stop_requested() || (!local && !tls)) return {};
     WinHttpHandle session{WinHttpOpen(L"QuotaGadget/1",
-                                      local ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                      local ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                       WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session.value || !WinHttpSetTimeouts(session.value, timeout, timeout, timeout, timeout)) return {};
     WinHttpHandle conn{WinHttpConnect(session.value, host, port, 0)};

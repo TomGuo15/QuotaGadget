@@ -15,6 +15,7 @@ struct MacJob {
 @interface MacApp : NSObject <NSApplicationDelegate> {
 @public
     std::optional<qg::AppModel> model;
+    std::optional<NSPoint> anchorTopLeft, placedTopLeft;
     qg::Layout layout, toolbar, menuLayout;
     std::vector<std::shared_ptr<MacJob>> jobs;
     bool closing;

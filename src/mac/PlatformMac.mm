@@ -1,4 +1,5 @@
 #include "platform/FileSystem.h"
+#include "platform/Handles.h"
 #include "platform/System.h"
 #import <Foundation/Foundation.h>
 #import <ServiceManagement/ServiceManagement.h>

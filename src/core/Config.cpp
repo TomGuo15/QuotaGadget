@@ -4,6 +4,7 @@
 #include <climits>
 #include <cmath>
 #include <exception>
+#include <utility>
 
 #ifdef _WINDOWS_
 #error "core must not include Win32 headers"

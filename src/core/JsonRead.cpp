@@ -2,6 +2,7 @@
 #include "core/Error.h"
 #include "Utf8.h"
 #include <charconv>
+#include <utility>
 
 #ifdef _WINDOWS_
 #error "core must not include Win32 headers"

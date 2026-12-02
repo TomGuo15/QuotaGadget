@@ -13,6 +13,7 @@
 #include <charconv>
 #endif
 #include <cmath>
+#include <utility>
 
 #ifdef _WINDOWS_
 #error "core must not include Win32 headers"

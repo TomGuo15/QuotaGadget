@@ -65,7 +65,12 @@ try {
     $bytes = (Get-Item -LiteralPath $exe).Length
     if ($bytes -ge 307200) { throw "QuotaGadget must be smaller than 300 KiB (got $bytes bytes)" }
     Write-Host "$exe ($bytes bytes)"
-    Run-Program "$objDir\QuotaGadgetTests.exe" ('--check-explorer-icon "' + $exe + '" "' + $objDir + '\explorer-256-icon.png"')
+    # Explorer caches icons by path, even after a build replaces the executable.
+    $shellProbe = Join-Path $objDir ("icon-check-" + [guid]::NewGuid() + ".exe")
+    Copy-Item -LiteralPath $exe -Destination $shellProbe
+    try {
+        Run-Program "$objDir\QuotaGadgetTests.exe" ('--check-explorer-icon "' + $shellProbe + '" "' + $objDir + '\explorer-256-icon.png"')
+    } finally { Remove-Item -LiteralPath $shellProbe }
     if ($previewDir) {
         [void](New-Item -ItemType Directory -Force $previewDir)
         $previewArgs = '--render-previews "' + $previewDir.TrimEnd('\') + '"'

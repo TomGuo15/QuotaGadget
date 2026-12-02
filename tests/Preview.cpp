@@ -107,8 +107,6 @@ void saveTooltipPreview(Renderer& renderer, Surface& surface, const AppConfig& c
 int checkExplorerIcon(const wchar_t* executable, const wchar_t* output) {
     constexpr UINT side = 256;
     try {
-        // Explorer may have cached this path before the build replaced the executable.
-        SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSH, executable, nullptr);
         ComPtr<IShellItemImageFactory> item;
         check(SHCreateItemFromParsingName(executable, nullptr, IID_PPV_ARGS(&item)));
         UniqueHandle<HBITMAP, DeleteObject> image;

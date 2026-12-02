@@ -154,8 +154,12 @@ void checkWidgetControls() {
     for (bool visible : {true, false}) {
         clickStatus(button, NSEventTypeRightMouseUp);
         checkVisible(visible);
-        if (!app->menuPanel.visible || !NSContainsRect(button.window.screen.visibleFrame, app->menuPanel.frame))
-            throw std::runtime_error("status quick menu placement");
+        if (!app->menuPanel.visible || !NSContainsRect(button.window.screen.visibleFrame, app->menuPanel.frame)) {
+            NSString* reason = [NSString stringWithFormat:@"status quick menu (card %d, menu %d): frame %@, work %@",
+                visible, app->menuPanel.visible, NSStringFromRect(app->menuPanel.frame),
+                NSStringFromRect(button.window.screen.visibleFrame)];
+            throw std::runtime_error(reason.UTF8String);
+        }
         click(app->menuPanel.contentView.subviews.lastObject, actionPoint(app->menuLayout, visible ? Action::Hide : Action::Show));
         checkVisible(!visible);
     }

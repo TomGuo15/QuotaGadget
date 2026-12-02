@@ -289,9 +289,43 @@ void widgetMenuAndTooltips() {
                 secondary.find(L"Claude 5h · 75%") < secondary.find(L"Claude Wk · 91% · due") &&
                 makeTooltip(secondary, 300).width <= 320,
             "Legacy secondary pool uses consistent order and fits the tooltip");
-    const auto tray = formatTraySummary({ag}, now);
-    require(tray.find(L"Claude 5h 75%") < tray.find(L"Claude Wk 91%") && tray.find(L"Claude/GPT") == tray.npos,
-            "tray uses canonical quota labels and order");
+    require(formatTraySummary({}, now) == L"QuotaGadget" &&
+                formatTraySummary({ag}, now) == L"Antigravity · Claude 5h 75% Claude Wk 91%",
+            "tray names the provider and keeps complete windows in canonical order");
+    AccountRow offline{{ProviderKind::Codex, L"synthetic-profile-directory"}, {}};
+    offline.quota.error = "Quota unavailable";
+    require(formatAccountTooltip(offline, now) == L"Codex\nQuota unavailable",
+            "unavailable account tooltip omits the profile directory");
+    const std::vector<AccountRow> many{codex, ag, offline, codex, ag, offline};
+    const auto full = formatTraySummary(many, now, 1024);
+    require(full.size() > 127 && full.starts_with(L"Codex (sample) · 5h 86% Wk 66%\nAntigravity · ") &&
+                full.ends_with(L"\nCodex · —"),
+            "roomy status menu identifies repeated providers and includes the last offline account");
+    require(formatTraySummary(many, now) == formatTraySummary(many, now, 127), "Windows tray default limit");
+    for (size_t limit = 0; limit <= full.size(); ++limit) {
+        const auto summary = formatTraySummary(many, now, limit);
+        require(summary.size() <= limit, "tray honors the character budget");
+        if (limit == full.size()) {
+            require(summary == full, "exact-fit summary keeps the last window");
+        } else if (limit && summary != L"…") {
+            require(summary.ends_with(L" …"), "truncated tray marks omitted windows");
+            const auto prefix = std::wstring_view(summary).substr(0, summary.size() - 2);
+            require(full.starts_with(prefix) && (prefix.ends_with(L'%') || prefix.ends_with(L'—')),
+                    "tray truncates only after a complete window or offline row");
+        }
+    }
+
+    const Hit update{Action::UpdateClis, -1, L"Check for updates"};
+    require(view.tooltip(update) == update.tip, "idle update action has its hint");
+    view.manualUpdateFeedback = true;
+    for (auto status : {L"Up to date", L"CLIs up to date"}) {
+        view.cliUpdateStatus = status;
+        require(view.tooltip(update).empty(), "clean update result has no redundant tooltip");
+    }
+    for (auto detail : {L"Updated Codex", L"Skipped Claude", L"Run installer", L"Move to Applications", L"Update failed"}) {
+        view.cliUpdateStatus = detail;
+        require(view.tooltip(update) == detail, "update tooltip retains distinct result detail");
+    }
 }
 
 } // namespace qg::test

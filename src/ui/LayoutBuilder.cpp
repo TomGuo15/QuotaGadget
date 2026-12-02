@@ -2,6 +2,12 @@
 
 namespace qg {
 
+std::wstring_view View::tooltip(Hit target) const {
+    if (target.action != Action::UpdateClis || !manualUpdateFeedback) return target.tip;
+    if (cliUpdateStatus == L"Up to date" || cliUpdateStatus == L"CLIs up to date") return {};
+    return cliUpdateStatus;
+}
+
 bool View::setPointer(Hit target, Hit down) {
     if (target.action != down.action || target.index != down.index) down = {};
     const int row = face == Face::Gadget && target.action == Action::Detail ? target.index : -1;

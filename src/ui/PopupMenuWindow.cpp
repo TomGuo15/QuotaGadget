@@ -8,6 +8,10 @@ namespace {
 
 constexpr wchar_t popupClass[] = L"QuotaGadget.PopupMenu";
 
+void setMenuCursor(int index) {
+    SetCursor(LoadCursorW(nullptr, index < 0 ? IDC_ARROW : IDC_HAND));
+}
+
 } // namespace
 
 Layout makePopupMenuLayout(Surface& surface, const MenuItems& items, bool light, UINT dpi, int active) {
@@ -82,6 +86,7 @@ void PopupMenuWindow::show(HWND parent, POINT anchor, bool tray, bool light, con
 void PopupMenuWindow::hide() {
     if (!showing) return;
     showing = false;
+    pressed = -1;
     if (tracking) {
         TRACKMOUSEEVENT leave{sizeof(leave), TME_CANCEL | TME_LEAVE, window, 0};
         TrackMouseEvent(&leave);
@@ -111,6 +116,15 @@ void PopupMenuWindow::choose(int index) {
 
 LRESULT PopupMenuWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+    case WM_SETCURSOR:
+        if (showing && LOWORD(lp) == HTCLIENT) {
+            POINT p{};
+            GetCursorPos(&p);
+            ScreenToClient(window, &p);
+            setMenuCursor(hit(MAKELPARAM(p.x, p.y)));
+            return TRUE;
+        }
+        break;
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT: {
@@ -128,20 +142,31 @@ LRESULT PopupMenuWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
                 tracking = TrackMouseEvent(&leave) != FALSE;
             }
             mouseActive = true;
-            highlight(hit(lp));
+            const auto index = hit(lp);
+            // Windows suppresses WM_SETCURSOR while the popup holds capture.
+            setMenuCursor(index);
+            highlight(index);
+            if (index != pressed) pressed = -1;
         }
         return 0;
     case WM_MOUSELEAVE:
         tracking = false;
+        pressed = -1;
         if (showing && mouseActive) highlight(-1);
         return 0;
     case WM_LBUTTONUP:
-        if (showing) choose(hit(lp));
+        if (showing) {
+            const int index = hit(lp);
+            if (pressed == index) choose(index);
+            pressed = -1;
+        }
         return 0;
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
     case WM_MBUTTONDOWN:
     case WM_XBUTTONDOWN: {
+        if (!showing) return 0;
+        pressed = msg == WM_LBUTTONDOWN ? hit(lp) : -1;
         RECT bounds{};
         GetClientRect(window, &bounds);
         if (!PtInRect(&bounds, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) hide();

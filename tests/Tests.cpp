@@ -315,6 +315,10 @@ void timestampsAndLabels() {
     check(shortAccountLabel(c.rows, 0) == "Studio@example.com" &&
               shortAccountLabel(c.rows, 1) == "studio@work.dev",
           "ambiguous local parts");
+    c.rows[1].account.provider = ProviderKind::Antigravity;
+    c.rows[1].quota.email = "studio@EXAMPLE.com";
+    check(shortAccountLabel(c.rows, 0) == "Studio" && shortAccountLabel(c.rows, 1) == "studio",
+          "the same address on two providers keeps its short label");
 }
 void themePreference() {
     AppConfig c;

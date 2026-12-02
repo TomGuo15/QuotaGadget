@@ -1,5 +1,6 @@
 #include "Preview.h"
 #include "PreviewSamples.h"
+#include "StressPreviews.h"
 #include "app/Relaunch.h"
 #include "ui/HoverBarWindow.h"
 #include "ui/PopupMenuWindow.h"
@@ -22,7 +23,7 @@ ComPtr<IWICImagingFactory> imaging() {
     check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)));
     return wic;
 }
-void writePng(IWICImagingFactory* wic, IWICBitmap* bitmap, const std::wstring& path) {
+void writePng(IWICImagingFactory* wic, IWICBitmap* bitmap, const std::wstring& path, float dpi) {
     ComPtr<IWICStream> stream;
     check(wic->CreateStream(&stream));
     check(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE));
@@ -35,7 +36,7 @@ void writePng(IWICImagingFactory* wic, IWICBitmap* bitmap, const std::wstring& p
     UINT w = 0, h = 0;
     check(bitmap->GetSize(&w, &h));
     check(frame->SetSize(w, h));
-    check(frame->SetResolution(192, 192));
+    check(frame->SetResolution(dpi, dpi));
     auto format = GUID_WICPixelFormat32bppBGRA;
     check(frame->SetPixelFormat(&format));
     check(frame->WriteSource(bitmap, nullptr));
@@ -43,7 +44,7 @@ void writePng(IWICImagingFactory* wic, IWICBitmap* bitmap, const std::wstring& p
     check(encoder->Commit());
 }
 void savePreviewPng(Renderer& renderer, const Layout& layout, const std::wstring& path,
-                    const Layout* popup = nullptr, D2D1_POINT_2F offset = {}) {
+                    const Layout* popup = nullptr, D2D1_POINT_2F offset = {}, float dpi = 192) {
     auto wic = imaging();
     ComPtr<ID2D1Factory> d2d;
     check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()));
@@ -51,15 +52,16 @@ void savePreviewPng(Renderer& renderer, const Layout& layout, const std::wstring
     const float x = std::min(0.0f, offset.x), y = std::min(0.0f, offset.y);
     const float width = std::max(layout.width, popup ? offset.x + popup->width : 0) - x;
     const float height = std::max(layout.height, popup ? offset.y + popup->height : 0) - y;
-    check(wic->CreateBitmap(static_cast<UINT>(std::ceil(width * 2)), static_cast<UINT>(std::ceil(height * 2)),
+    const auto scale = dpi / 96;
+    check(wic->CreateBitmap(static_cast<UINT>(std::ceil(width * scale)), static_cast<UINT>(std::ceil(height * scale)),
                             GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bitmap));
-    check(bitmap->SetResolution(192, 192));
+    check(bitmap->SetResolution(dpi, dpi));
     ComPtr<ID2D1RenderTarget> target;
     check(d2d->CreateWicBitmapRenderTarget(
         bitmap.Get(),
         D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
                                      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-                                     192, 192),
+                                     dpi, dpi),
         &target));
     target->BeginDraw();
     target->Clear(D2D1::ColorF(0, 0));
@@ -82,7 +84,7 @@ void savePreviewPng(Renderer& renderer, const Layout& layout, const std::wstring
     check(hr);
     renderer.detach();
     target.Reset();
-    writePng(wic.Get(), bitmap.Get(), path);
+    writePng(wic.Get(), bitmap.Get(), path, dpi);
 }
 
 void saveTooltipPreview(Renderer& renderer, Surface& surface, const AppConfig& config, View view,
@@ -175,6 +177,15 @@ int renderAllPreviews(const std::wstring& directory) {
                            joinPath(directory, prefix + L"menu.png"));
         }
         savePreviewPng(renderer, makeIconSheetLayout(), joinPath(directory, L"icon-b1-sheet.png"));
+        renderStressPreviews(
+            [&](const std::string& name, const Layout& base, const Layout* top, float x, float y, int dpi) {
+                savePreviewPng(renderer, base, joinPath(directory, utf8ToWide(name)), top, {x, y},
+                               static_cast<float>(dpi));
+            },
+            [&](const MenuItems& items, bool light, int dpi) {
+                return makePopupMenuLayout(menuSurface, items, light, static_cast<UINT>(dpi), 0);
+            },
+            [&](std::wstring_view heading, bool light) { return makeTooltipLayout(menuSurface, heading, light, 800, 800); });
         return 0;
     } catch (...) {
         return 1;

@@ -3,6 +3,8 @@
 
 namespace qg {
 
+namespace test { void popupMouseActions(); }
+
 Layout makePopupMenuLayout(Surface&, const MenuItems&, bool light, UINT dpi, int active = -1);
 RECT placePopupMenuRect(RECT work, POINT anchor, SIZE size, LONG gap, bool tray);
 int stepMenuIndex(const MenuItems&, int active, WPARAM key);
@@ -16,12 +18,13 @@ public:
     bool visible() const { return showing; }
 
 private:
+    friend void test::popupMouseActions();
     Surface surface;
     Layout layout;
     MenuItems items{};
     HWND window{}, owner{};
     UINT dpi = 96;
-    int active = -1;
+    int active = -1, pressed = -1;
     bool showing = false, mouseActive = false, tracking = false;
 
     int hit(LPARAM) const;

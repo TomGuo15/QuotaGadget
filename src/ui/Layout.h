@@ -44,6 +44,7 @@ struct View {
     Action hoveredAction = Action::Surface, pressedAction = Action::Surface;
     int hoveredIndex = -1, pressedIndex = -1, hoveredRow = -1;
     bool setPointer(Hit target, Hit down = {});
+    std::wstring_view tooltip(Hit target) const;
     void setFace(Face next);
     ProviderKind signingInProvider = ProviderKind::Codex;
     bool manualUpdateFeedback = false;
@@ -128,7 +129,7 @@ using MenuItems = std::array<MenuItem, 6>;
 MenuItems buildWidgetContextMenu(bool compact);
 MenuItems buildTrayContextMenu(bool visible, bool compact);
 std::wstring formatAccountTooltip(const AccountRow&, int64_t now);
-std::wstring formatTraySummary(const std::vector<AccountRow>&, int64_t now);
+std::wstring formatTraySummary(const std::vector<AccountRow>&, int64_t now, size_t maxChars = 127);
 std::wstring quotaWindowLabel(std::string_view name);
 Layout makeSettingsLayout(const AppConfig&, const View&);
 

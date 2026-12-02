@@ -52,7 +52,7 @@ void HoverBarWindow::show(HWND parent, UINT scaleDpi, bool light, float angle, b
     placement = next;
     dpi = scaleDpi;
     spin = angle;
-    layout = makeHoverBarLayout(light, next.below, false, spin, hovered);
+    layout = makeHoverBarLayout(light, next.below, false, spin, hovered, pressed);
     if (paint(reposition) && !showing) {
         showing = true;
         ShowWindow(window, SW_SHOWNOACTIVATE);
@@ -80,6 +80,15 @@ bool HoverBarWindow::paint(bool commit) {
     return false;
 }
 
+void HoverBarWindow::setPointer(Action over, Action down) {
+    if (hovered == over && pressed == down) return;
+    tooltip.hide();
+    hovered = over;
+    pressed = down;
+    layout = makeHoverBarLayout(layout.light, placement.below, false, spin, hovered, pressed);
+    paint();
+}
+
 LRESULT HoverBarWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_SETCURSOR: {
@@ -103,12 +112,8 @@ LRESULT HoverBarWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
         if (showing) {
             SendMessageW(owner, pointer, TRUE, 0);
             const auto action = hit(lp).action;
-            if (action != hovered) {
-                tooltip.hide();
-                hovered = action;
-                layout = makeHoverBarLayout(layout.light, placement.below, false, spin, hovered);
-                if (!paint()) return 0;
-            }
+            setPointer(action, action == pressed ? pressed : Action::Surface);
+            if (!showing) return 0;
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, HOVER_DEFAULT};
             if (!tooltip.visible()) track.dwFlags |= TME_HOVER;
             TrackMouseEvent(&track);
@@ -124,19 +129,14 @@ LRESULT HoverBarWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSELEAVE:
         if (showing) {
             tooltip.hide();
-            pressed = Action::Surface;
-            if (hovered != Action::Surface) {
-                hovered = Action::Surface;
-                layout = makeHoverBarLayout(layout.light, placement.below, false, spin, hovered);
-                paint();
-            }
+            setPointer(Action::Surface);
             SendMessageW(owner, pointer, FALSE, 0);
         }
         return 0;
     case WM_LBUTTONDOWN:
         if (showing) {
-            tooltip.hide();
-            pressed = hit(lp).action;
+            const auto action = hit(lp).action;
+            setPointer(action, action);
         }
         return 0;
     case WM_LBUTTONUP:
@@ -144,8 +144,12 @@ LRESULT HoverBarWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
             const auto action = hit(lp).action;
             if (action != Action::Surface && action == pressed)
                 PostMessageW(owner, selected, static_cast<WPARAM>(action), 0);
-            pressed = Action::Surface;
+            setPointer(action);
         }
+        return 0;
+    case WM_CANCELMODE:
+    case WM_CAPTURECHANGED:
+        if (showing) setPointer(hovered);
         return 0;
     }
     return DefWindowProcW(window, msg, wp, lp);

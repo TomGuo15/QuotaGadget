@@ -28,15 +28,12 @@ void GadgetWindow::hover(LPARAM point, const Hit& target) {
     if (captured) return;
     POINT anchor{GET_X_LPARAM(point) + pixels(12), GET_Y_LPARAM(point) + pixels(18)};
     ClientToScreen(hwnd, &anchor);
-    if (target.index >= 0 && (target.action == Action::Detail || target.action == Action::ReorderAccount)) {
+    if (model.view.face == Face::Gadget && target.action == Action::Detail && target.index >= 0) {
         const auto& row = model.config.rows.at(static_cast<size_t>(target.index));
-        auto placement = TooltipPlacement::Pointer;
-        if (model.view.face == Face::Gadget && target.action == Action::Detail)
-            placement = model.config.compact ? TooltipPlacement::HorizontalBar : TooltipPlacement::SideWing;
+        const auto placement = model.config.compact ? TooltipPlacement::HorizontalBar : TooltipPlacement::SideWing;
         tooltip.show(hwnd, anchor, dpi, model.view.light, formatAccountTooltip(row, model.view.now), placement);
     } else {
-        const auto text = target.action == Action::UpdateClis && model.view.manualUpdateFeedback && !model.view.cliUpdateStatus.empty() ? std::wstring_view(model.view.cliUpdateStatus) : target.tip;
-        tooltip.show(hwnd, anchor, dpi, model.view.light, text);
+        tooltip.show(hwnd, anchor, dpi, model.view.light, model.view.tooltip(target));
     }
 }
 

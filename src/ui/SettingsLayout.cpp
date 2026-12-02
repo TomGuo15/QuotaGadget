@@ -98,15 +98,18 @@ struct SettingsBuilder : Builder {
             bg.opacity = down(action) ? .30f : over(action) ? .20f : .14f;
         } else pill(r, action, !v.updatingClis);
         const bool refresh = !result || retry;
+        const auto amber = v.light ? 0x92400eu : 0xfbbf24u;
         if (refresh) {
-            add(Mark::Refresh, {r.x + 6, y, 16, 24}, Ink::Secondary).angle = busy ? v.spin : 0;
+            auto& glyph = add(Mark::Refresh, {r.x + 6, y, 16, 24}, Ink::Secondary);
+            glyph.angle = busy ? v.spin : 0;
+            if (retry) glyph.rgb = amber;
             r.x += 25;
         }
         const auto label = busy ? L"Checking…" : !result ? L"Check" : retry ? L"Retry" :
             status.starts_with(L"Updated ") ? L"✓ Updated" : L"✓ Up to date";
         auto& title = text({r.x, y, r.w - (refresh ? 25 : 0), 24}, label, 11, Ink::SecondaryText, false,
                            refresh ? Align::Left : Align::Center);
-        if (result) title.rgb = retry ? (v.light ? 0x92400e : 0xfbbf24) : (v.light ? 0x059669 : 0x34d399);
+        if (result) title.rgb = retry ? amber : (v.light ? 0x059669 : 0x34d399);
         if (!v.updatingClis) region({64, y, r.w, 24}, action, L"Check for updates");
     }
     void settings() {

@@ -1,5 +1,6 @@
 #include "RendererMac.h"
 #include "../../tests/PreviewSamples.h"
+#include "../../tests/StressPreviews.h"
 #include "ui/LayoutBuilder.h"
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
@@ -31,11 +32,11 @@ void drawPreviewSurface(CGContextRef context, const Layout& layout) {
 }
 
 void save(const std::filesystem::path& file, const Layout& base, const Layout* overlay = nullptr, CGPoint offset = {},
-          const Layout* controls = nullptr) {
+          const Layout* controls = nullptr, int dpi = 192) {
     auto frame = CGRectMake(0, 0, base.width, base.height);
     if (controls) frame.size.height += controls->height;
     if (overlay) frame = CGRectUnion(frame, CGRectMake(offset.x, offset.y, overlay->width, overlay->height));
-    constexpr CGFloat scale = 2;
+    const CGFloat scale = dpi / 96.0;
     const auto w = static_cast<size_t>(std::ceil(frame.size.width * scale));
     const auto h = static_cast<size_t>(std::ceil(frame.size.height * scale));
     auto space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -63,8 +64,8 @@ void save(const std::filesystem::path& file, const Layout& base, const Layout* o
     auto destination = CGImageDestinationCreateWithURL((__bridge CFURLRef)url, CFSTR("public.png"), 1, nullptr);
     bool written = false;
     if (destination) {
-        NSDictionary* properties = @{(__bridge NSString*)kCGImagePropertyDPIWidth: @144,
-                                     (__bridge NSString*)kCGImagePropertyDPIHeight: @144};
+        NSDictionary* properties = @{(__bridge NSString*)kCGImagePropertyDPIWidth: @(dpi),
+                                     (__bridge NSString*)kCGImagePropertyDPIHeight: @(dpi)};
         CGImageDestinationAddImage(destination, image, (__bridge CFDictionaryRef)properties);
         written = CGImageDestinationFinalize(destination);
         CFRelease(destination);
@@ -139,6 +140,12 @@ int renderMacPreviews(const char* directory) {
                 save(dir / (prefix + "settings.png"), makeLayout(config, view));
                 save(dir / (prefix + "menu.png"), makeMacPopupMenuLayout(buildTrayContextMenu(true, true), light, 0));
             }
+            renderStressPreviews(
+                [&](const std::string& name, const Layout& base, const Layout* top, float x, float y, int dpi) {
+                    save(dir / name, base, top, CGPointMake(x, y), nullptr, dpi);
+                },
+                [](const MenuItems& items, bool light, int) { return makeMacPopupMenuLayout(items, light, 0); },
+                [](std::wstring_view heading, bool light) { return makeMacTooltipLayout(heading, light, 800, 800); });
             return 0;
         } catch (const std::exception& ex) {
             std::fprintf(stderr, "Preview rendering failed: %s\n", ex.what());

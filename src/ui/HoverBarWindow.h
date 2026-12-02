@@ -26,6 +26,7 @@ private:
     LRESULT message(UINT, WPARAM, LPARAM);
     Hit hit(LPARAM) const;
     bool paint(bool commit = false);
+    void setPointer(Action over, Action down = Action::Surface);
 
     HWND window{}, owner{};
     Surface surface;

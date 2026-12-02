@@ -145,11 +145,34 @@ void hoverBarLayoutTests() {
         const auto& highlight = bar.items.at(2);
         require(bar.items.size() == 5 && refreshGlyph.mark == Mark::Refresh && refreshGlyph.angle == 57 &&
                     highlight.mark == Mark::Box && highlight.ink == (bar.light ? Ink::Tonal : Ink::Elevated) &&
-                    highlight.radius == 7 && sameBounds(highlight.rect, {28, pillY + 2, 20, 18}),
+                    highlight.opacity == 1 && highlight.radius == 7 && sameBounds(highlight.rect, {28, pillY + 2, 20, 18}),
                 "only the hovered control has a highlight and the refresh glyph uses the live spin angle");
+        const auto pressed = makeHoverBarLayout(below, below, false, 57, Action::ToggleCompact, Action::ToggleCompact);
+        const auto outside = makeHoverBarLayout(below, below, false, 57, Action::ToggleCompact, Action::Settings);
+        require(pressed.items.at(2).opacity == .65f && outside.items.at(2).opacity == 1 &&
+                    sameBounds(pressed.items.at(2).rect, highlight.rect),
+                "only pressing the hovered toolbar control dims its highlight");
         const auto expandedControl = makeHoverBarLayout(below, below, true, 0);
         require(expandedControl.hit(38, pillY + 11).tip == L"Expand" && expandedControl.items.at(2).mark == Mark::Expand,
                 "the compact hover bar offers the expand action");
+    }
+}
+
+void retryColorTests() {
+    AppConfig config;
+    View view;
+    view.manualUpdateFeedback = true;
+    view.cliUpdateStatus = L"App check failed";
+    for (bool light : {false, true}) {
+        view.light = light;
+        const auto layout = makeSettingsLayout(config, view);
+        const auto label = std::find_if(layout.items.begin(), layout.items.end(),
+                                        [](const Item& i) { return i.text == L"Retry"; });
+        const auto glyph = std::find_if(layout.items.begin(), layout.items.end(),
+                                        [](const Item& i) { return i.mark == Mark::Refresh; });
+        require(label != layout.items.end() && glyph != layout.items.end() &&
+                    label->rgb == (light ? 0x92400eu : 0xfbbf24u) && glyph->rgb == label->rgb,
+                "the Retry glyph and its label use the same amber foreground in both themes");
     }
 }
 } // namespace
@@ -248,6 +271,7 @@ void layoutTests() {
     require(tip.find(L"Cached quota") != tip.npos, "stale data is identified in the account tooltip");
     savedResetBadgeTests();
     hoverBarLayoutTests();
+    retryColorTests();
 }
 
 } // namespace qg::test

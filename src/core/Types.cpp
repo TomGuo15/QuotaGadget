@@ -260,7 +260,8 @@ std::string_view shortAccountLabel(const std::vector<AccountRow>& rows, size_t i
     const auto wide = utf8ToWide(prefix);
     for (const auto& other : rows) {
         const std::string_view otherEmail = other.quota.email;
-        if (&other != &row && equalFolded(wide, utf8ToWide(otherEmail.substr(0, otherEmail.find('@')))))
+        if (&other != &row && equalFolded(wide, utf8ToWide(otherEmail.substr(0, otherEmail.find('@')))) &&
+            !sameAccountEmail(row.quota.email, other.quota.email))
             return email;
     }
     return prefix;

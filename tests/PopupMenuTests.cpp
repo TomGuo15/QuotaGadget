@@ -11,6 +11,67 @@ void require(bool pass, const char* failure) {
 
 } // namespace
 
+void popupMouseActions() {
+    struct Owner {
+        HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, 0, 0, 1, 1,
+                                    nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        HCURSOR cursor = GetCursor();
+        ~Owner() {
+            SetCursor(cursor);
+            if (hwnd) DestroyWindow(hwnd);
+        }
+    } owner;
+    require(owner.hwnd != nullptr, "create popup message recipient");
+    PopupMenuWindow menu;
+    // Send real HWND messages without taking the foreground away from the user's application.
+    const HWND popup = createFramelessPopup(owner.hwnd, L"QuotaGadget.Test.Menu", PopupMenuWindow::proc, 0,
+                                            {0, 0, 180, 170}, &menu);
+    require(popup != nullptr, "create hidden popup for message dispatch");
+    menu.owner = owner.hwnd;
+    const auto open = [&](bool tray) {
+        menu.items = tray ? buildTrayContextMenu(false, false) : buildWidgetContextMenu(false);
+        menu.layout = makePopupMenuLayout(menu.surface, menu.items, false, menu.dpi);
+        menu.showing = true;
+    };
+    const auto selection = [&] {
+        MSG msg{};
+        return PeekMessageW(&msg, owner.hwnd, PopupMenuWindow::selected, PopupMenuWindow::selected, PM_REMOVE)
+                   ? static_cast<Action>(msg.wParam) : Action::Surface;
+    };
+    open(false);
+    const auto row = [](int y) { return MAKELPARAM(20, y); };
+    const auto refresh = row(20), settings = row(80), divider = row(99), quit = row(150);
+    SendMessageW(popup, WM_MOUSEMOVE, 0, settings);
+    require(GetCursor() == LoadCursorW(nullptr, IDC_HAND), "menu action uses hand during capture");
+    SendMessageW(popup, WM_MOUSEMOVE, 0, divider);
+    require(GetCursor() == LoadCursorW(nullptr, IDC_ARROW), "menu separator uses arrow during capture");
+    SendMessageW(popup, WM_LBUTTONUP, 0, quit);
+    SendMessageW(popup, WM_RBUTTONDOWN, MK_RBUTTON, settings);
+    SendMessageW(popup, WM_RBUTTONUP, 0, settings);
+    SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, refresh);
+    SendMessageW(popup, WM_LBUTTONUP, 0, settings);
+    SendMessageW(popup, WM_LBUTTONUP, 0, refresh);
+    SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, divider);
+    SendMessageW(popup, WM_LBUTTONUP, 0, settings);
+    SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, settings);
+    SendMessageW(popup, WM_MOUSELEAVE, 0, 0);
+    SendMessageW(popup, WM_LBUTTONUP, 0, settings);
+    require(menu.visible() && selection() == Action::Surface, "cancelled and unpaired releases dispatch nothing");
+    SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, settings);
+    SendMessageW(popup, WM_CAPTURECHANGED, 0, reinterpret_cast<LPARAM>(owner.hwnd));
+    require(!menu.visible(), "capture loss closes the popup");
+    open(false);
+    SendMessageW(popup, WM_LBUTTONUP, 0, settings);
+    require(menu.visible() && selection() == Action::Surface, "reopened popup discards its old press");
+    SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, settings);
+    SendMessageW(popup, WM_LBUTTONUP, 0, settings);
+    require(!menu.visible() && selection() == Action::Settings, "matching click selects Settings");
+    open(true);
+    SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, row(119));
+    SendMessageW(popup, WM_LBUTTONUP, 0, row(119));
+    require(!menu.visible() && selection() == Action::Show, "tray context menu dispatches Show for a hidden owner");
+}
+
 void popupMenuLayout() {
     Surface surface;
     for (bool light : {false, true}) {
@@ -61,6 +122,7 @@ void popupMenuLayout() {
 }
 
 void popupMenuNavigation() {
+    popupMouseActions();
     constexpr RECT work{-1920, 48, 0, 1040};
     constexpr SIZE size{170, 169};
     auto rect = placePopupMenuRect(work, {-12, 1060}, size, 6, true);

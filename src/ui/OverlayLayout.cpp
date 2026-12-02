@@ -105,7 +105,7 @@ Layout buildTooltipLayout(std::wstring_view text, bool light, float maxWidth, fl
     return result;
 }
 
-Layout makeHoverBarLayout(bool light, bool below, bool compact, float spin, Action hoveredAction) {
+Layout makeHoverBarLayout(bool light, bool below, bool compact, float spin, Action hoveredAction, Action pressedAction) {
     Builder bar(light);
     bar.out.width = hoverBarWidth;
     bar.out.height = hoverBarHeight;
@@ -116,7 +116,8 @@ Layout makeHoverBarLayout(bool light, bool below, bool compact, float spin, Acti
     float x = 5;
     const auto control = [&](Mark mark, Action action, const wchar_t* label, float angle = 0) {
         if (hoveredAction == action)
-            bar.box({x + 1, y + 2, 20, 18}, light ? Ink::Tonal : Ink::Elevated, 7);
+            bar.add(Mark::Box, {x + 1, y + 2, 20, 18}, light ? Ink::Tonal : Ink::Elevated, 7).opacity =
+                pressedAction == action ? .65f : 1.f;
         bar.control({x, y, 22, 22}, mark, action, label, angle);
         x += 22;
     };

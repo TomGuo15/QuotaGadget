@@ -40,6 +40,7 @@ Layout buildTooltipLayout(std::wstring_view text, bool light, float maxWidth, fl
                           TextMeasureFn measure, void* context);
 
 inline constexpr float hoverBarWidth = 76, hoverBarHeight = 26;
-Layout makeHoverBarLayout(bool light, bool below, bool compact, float spin, Action hovered = Action::Surface);
+Layout makeHoverBarLayout(bool light, bool below, bool compact, float spin, Action hovered = Action::Surface,
+                          Action pressedAction = Action::Surface);
 
 } // namespace qg

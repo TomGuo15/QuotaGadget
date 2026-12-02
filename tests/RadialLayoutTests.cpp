@@ -1,4 +1,5 @@
 #include "ui/Layout.h"
+#include "TextFitTests.h"
 #ifdef _WIN32
 #include "Preview.h"
 #include <wincodec.h>
@@ -143,7 +144,95 @@ void renderedInkContrast(bool light) {
 }
 #endif
 } // namespace
+
+void requireLayoutTextFit(const std::function<float(const Item&)>& measureWidth) {
+    AppConfig cfg;
+    View view;
+    view.now = 1000;
+    const auto checkedLayout = [&] {
+        auto layout = makeLayout(cfg, view);
+        for (const auto& item : layout.items) {
+            if (item.mark != Mark::Text || item.text.empty()) continue;
+            const float width = measureWidth(item);
+            if (!(width > 0 && width <= item.rect.w)) {
+                throw std::runtime_error(wideToUtf8(item.text) + " measured " + std::to_string(width) +
+                                         " DIP in a " + std::to_string(item.rect.w) + " DIP box");
+            }
+        }
+        return layout;
+    };
+    for (bool compact : {false, true}) {
+        cfg.compact = compact;
+        checkedLayout();
+    }
+    cfg.rows = {{{ProviderKind::Codex, {}}, {}}, {{ProviderKind::Antigravity, {}}, {}},
+                {{ProviderKind::Codex, {}}, {}}, {{ProviderKind::Claude, {}}, {}}};
+    auto& codex = cfg.rows[0].quota;
+    const auto reset = view.now + 6 * 86400 + 23 * 3600;
+    codex.windows = {{"5h", 0, reset}, {"Week", 0, reset}};
+    codex.savedResets = 12;
+    codex.email = cfg.rows[1].quota.email = "first.middle.last@gmail.com";
+    auto& ag = cfg.rows[1].quota;
+    ag.windows = {{"Gemini 5h", 0, reset}, {"Gemini Week", 0, reset}, {"Claude 5h", 100, reset},
+                  {"Claude Week", 0, reset}};
+    cfg.rows[2].quota.email = "alex@example.com";
+    cfg.rows[3].quota.email = "alex@work.dev";
+    cfg.rows[3].quota.error = "Unavailable";
+    cfg.compact = false;
+    auto normal = checkedLayout();
+    const auto& normalValue = textItem(normal, L"100%");
+    require(normalValue.rect.x == 70 && normalValue.rect.w == 35 &&
+                normalValue.rect.x + normalValue.rect.w < textItem(normal, L"6d23h").rect.x &&
+                textItem(normal, L"9+").mono, "normal percentage, countdown and badge fit their columns");
+
+    cfg.compact = true;
+    view.hoveredRow = 0;
+    const auto compact = checkedLayout();
+    const auto& value = textItem(compact, L"100%");
+    const auto pill = std::find_if(compact.items.begin(), compact.items.end(),
+                                   [](const Item& i) { return i.mark == Mark::Box && i.ink == Ink::Tonal; });
+    const auto nextRing = std::find_if(compact.items.begin(), compact.items.end(), [&](const Item& i) {
+        return i.mark == Mark::Arc && i.rect.x > value.rect.x;
+    });
+    const auto& r = value.rect;
+    require(textItem(compact, L"9+").mono && pill != compact.items.end() && nextRing != compact.items.end() &&
+                r.w - measureWidth(value) >= 4 && r.x > pill->rect.x && r.x + r.w < pill->rect.x + pill->rect.w &&
+                r.y > pill->rect.y && r.y + r.h < pill->rect.y + pill->rect.h && nextRing->rect.x - (r.x + r.w) >= 6,
+            "compact 100% has four spare DIPs inside its box, fits its hover pill and clears the next ring");
+
+    cfg.compact = false;
+    ag.windows = {{"Gemini", 0, reset}};
+    textItem(checkedLayout(), L"Gemini");
+    ag.windows = {{"Claude", 0, reset}};
+    textItem(checkedLayout(), L"Gemini unavailable");
+    view.face = Face::Settings;
+    view.signingIn = true;
+    auto settings = checkedLayout();
+    textItem(settings, L"Signing in to Codex…");
+    textItem(settings, L"alex@example.com");
+    textItem(settings, L"alex@work.dev");
+    require(std::count_if(settings.items.begin(), settings.items.end(),
+                          [](const Item& item) { return item.text == L"first.middle.last"; }) == 2,
+            "both providers display the shared local part");
+    view.signingIn = false;
+    view.updatingClis = true;
+    textItem(checkedLayout(), L"Check");
+    view.manualUpdateFeedback = true;
+    textItem(checkedLayout(), L"Checking…");
+    view.updatingClis = false;
+    for (const auto& [status, label] : {std::pair{L"Up to date", L"✓ Up to date"},
+                                       std::pair{L"Updated Codex", L"✓ Updated"},
+                                       std::pair{L"App check failed", L"Retry"}}) {
+        view.cliUpdateStatus = status;
+        textItem(checkedLayout(), label);
+    }
+}
+
 void radialLayoutTests() {
+#ifdef _WIN32
+    Renderer renderer;
+    requireLayoutTextFit([&](const Item& item) { return renderer.measureText(item).width; });
+#endif
     const int64_t now = 1000;
     AppConfig cfg;
     cfg.rows = {{{ProviderKind::Claude, {}}, {}},

@@ -83,8 +83,8 @@ struct GadgetBuilder : Builder {
         pct.rgb = quotaGradient(v.light, static_cast<float>(remainingPercent(w)) / 100);
     }
     void radialValue(const QuotaWindow& w, std::wstring_view label, float y) {
-        text({52, y, 18, 19}, label, 11, Ink::SecondaryText).mono = true;
-        quotaPercent({73, y, 31, 19}, w, Align::Right);
+        if (!label.empty()) text({52, y, 18, 19}, label, 11, Ink::SecondaryText).mono = true;
+        quotaPercent({70, y, 35, 19}, w, Align::Right);
         text({107, y, 38, 19}, formatCountdown(w.resetEpoch, v.now), 11, Ink::SecondaryText, false, Align::Right)
             .mono = true;
     }
@@ -154,11 +154,12 @@ struct GadgetBuilder : Builder {
                 radialValue(*windows.five, L"5h", y);
                 radialValue(*windows.week, L"Wk", y + 19);
             } else if (const auto* single = windows.single()) {
-                radialValue(*single,
-                            windows.five   ? std::wstring_view{L"5h"}
-                            : windows.week ? std::wstring_view{L"Wk"}
-                                           : quotaWindowLabel(single->name),
-                            y + 9.5f);
+                if (windows.other == single) {
+                    text({52, y, 93, 19}, quotaWindowLabel(single->name), 11, Ink::SecondaryText);
+                    radialValue(*single, {}, y + 19);
+                } else {
+                    radialValue(*single, windows.five ? L"5h" : L"Wk", y + 9.5f);
+                }
             } else {
                 std::wstring_view status;
                 if (ag && !row.quota.windows.empty())
@@ -200,9 +201,9 @@ struct GadgetBuilder : Builder {
         vertical(firstRow - 4, y + 12, v);
     }
     void compact() {
-        constexpr float pitch = 61;
+        constexpr float pitch = 71;
         const float content = cfg.rows.empty() ? 80.0f : pitch * static_cast<float>(cfg.rows.size());
-        out.width = std::min(content + 34, std::max(95.0f, v.maxWidth));
+        out.width = std::min(content + 34, std::max(pitch + 34, v.maxWidth));
         out.height = 40;
         out.cornerRadius = out.height / 2;
         out.viewport = {6, 0, out.width - 31, out.height};
@@ -216,7 +217,7 @@ struct GadgetBuilder : Builder {
             const auto windows = primaryWindows(row);
             if (static_cast<int>(i) == v.hoveredRow) box({x - 3, 4, pitch - 2, 32}, Ink::Tonal, 14);
             gaugeIcon(row.account.provider, windows, {x, 7, 26, 26}, 2.8f, 13, row.quota.savedResets);
-            const Rect value{x + 29, 0, 32, out.height};
+            const Rect value{x + 29, 5, 36, out.height - 10};
             if (const auto* primary = windows.week ? windows.week : windows.single())
                 quotaPercent(value, *primary, Align::Left, 13);
             else
@@ -257,9 +258,9 @@ std::wstring formatAccountTooltip(const AccountRow& row, int64_t now) {
         tip += L" · ";
         tip += utf8ToWide(quota.tier);
     }
-    if (!quota.email.empty() || !row.account.profileDir.empty()) {
+    if (!quota.email.empty()) {
         tip += L'\n';
-        tip += quota.email.empty() ? row.account.profileDir : utf8ToWide(quota.email);
+        tip += utf8ToWide(quota.email);
     }
     const auto today = localTime(now);
     forEachQuotaWindow(quota, [&](const QuotaWindow& window) {
@@ -309,34 +310,50 @@ std::wstring formatAccountTooltip(const AccountRow& row, int64_t now) {
     return tip;
 }
 
-std::wstring formatTraySummary(const std::vector<AccountRow>& rows, int64_t now) {
-    std::wstring result = L"Quota";
-    for (size_t i = 0; i < rows.size() && result.size() < 127; ++i) {
+std::wstring formatTraySummary(const std::vector<AccountRow>& rows, int64_t, size_t maxChars) {
+    std::wstring result;
+    bool truncated = false;
+    const auto append = [&](std::wstring_view token, bool last) {
+        const auto remaining = maxChars - result.size();
+        if (token.size() <= remaining && (last || remaining - token.size() >= 2)) {
+            result += token;
+        } else {
+            if (!result.empty()) result += L' ';
+            if (maxChars) result += L'…';
+            truncated = true;
+        }
+    };
+    if (rows.empty()) append(L"QuotaGadget", true);
+    for (size_t i = 0; i < rows.size() && !truncated; ++i) {
         const auto& row = rows[i];
-        result += L'\n';
-        result += utf8ToWide(shortAccountLabel(rows, i));
-        result += L' ';
+        std::wstring token;
+        if (i) token += L'\n';
+        token += utf8ToWide(providerName(row.account.provider));
+        if (!row.quota.email.empty() && std::ranges::any_of(rows, [&](const AccountRow& other) {
+                return &other != &row && other.account.provider == row.account.provider;
+            })) {
+            token += L" (";
+            token += utf8ToWide(shortAccountLabel(rows, i));
+            token += L')';
+        }
+        token += L" · ";
+        const bool lastRow = i + 1 == rows.size();
         if (row.quota.windows.empty()) {
-            result += L"—";
+            token += L'—';
+            append(token, lastRow);
             continue;
         }
-        int64_t next = 0;
+        size_t windowsLeft = row.quota.windows.size();
         forEachQuotaWindow(row.quota, [&](const QuotaWindow& w) {
-            result += quotaWindowLabel(w.name);
-            result += L' ';
-            appendNumber(result, remainingPercent(w));
-            result += L"% ";
-            if (w.resetEpoch > now && (!next || w.resetEpoch < next)) next = w.resetEpoch;
+            if (truncated) return;
+            token += quotaWindowLabel(w.name);
+            token += L' ';
+            token += percent(w);
+            --windowsLeft;
+            append(token, lastRow && !windowsLeft);
+            token = L" ";
         });
-        if (next) {
-            const auto stamp = timeText(localTime(next), L"%a %H:%M");
-            if (!stamp.empty()) {
-                result += L"· ";
-                result += stamp;
-            }
-        }
     }
-    if (result.size() > 127) result.resize(127);
     return result;
 }
 

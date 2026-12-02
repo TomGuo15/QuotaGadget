@@ -218,6 +218,12 @@ TextExtent measureText(const Item& item, float width, void*) {
 }
 } // namespace
 
+float macTextWidth(const Item& item) {
+    auto text = attributed(item);
+    auto line = owned(CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)text));
+    return static_cast<float>(CTLineGetTypographicBounds(line.get(), nullptr, nullptr, nullptr));
+}
+
 Layout makeMacTooltipLayout(std::wstring_view text, bool light, float maxWidth, float maxHeight) {
     return buildTooltipLayout(text, light, maxWidth, maxHeight, measureText, nullptr);
 }

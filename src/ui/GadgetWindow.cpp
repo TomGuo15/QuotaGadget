@@ -103,16 +103,24 @@ LRESULT GadgetWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
         if (model.view.face != Face::Gadget || !model.config.compact) return 0;
         [[fallthrough]];
     case WM_MOUSEWHEEL: {
-        clearTip();
+        if (layout.maxScroll <= 0) return 0;
         const float direction = msg == WM_MOUSEHWHEEL ? 1.0f : -1.0f;
-        model.view.scroll = std::clamp(model.view.scroll + direction * 36.0f * GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA, 0.0f,
-                                 layout.maxScroll);
+        const auto next = std::clamp(model.view.scroll + direction * 36.0f * GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA,
+                                     0.0f, layout.maxScroll);
+        if (next == model.view.scroll) return 0;
+        model.view.scroll = next;
         arrange();
-        if (model.view.reorder.dragging()) {
-            POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-            ScreenToClient(hwnd, &p);
+        POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        ScreenToClient(hwnd, &p);
+        const auto point = MAKELPARAM(p.x, p.y);
+        if (model.view.reorder.dragging())
             settings.moveRow(dips(p.y));
-        }
+        else if (!captured && Rect{0, 0, layout.width, layout.height}.contains(dips(p.x), dips(p.y)))
+            mouseMove(point);
+        else if (captured)
+            updatePointer(hit(point));
+        else
+            clearTip();
         return 0;
     }
     case WM_LBUTTONDOWN:

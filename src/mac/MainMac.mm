@@ -68,6 +68,10 @@ void hideChild(NSPanel* p) {
 }
 @end
 
+@interface MacApp ()
+- (void)pointerChangedAt:(NSPoint)mouse;
+@end
+
 @interface QuickMenuView : TrackedView {
     Hit pressed;
 }
@@ -80,18 +84,21 @@ void hideChild(NSPanel* p) {
 - (void)mouseMoved:(NSEvent*)event {
     const int row = [self hitForEvent:event].index;
     drawing->items.front().rect = row < 0 ? qg::Rect{} : drawing->regions[row].rect;
+    [(row < 0 ? NSCursor.arrowCursor : NSCursor.pointingHandCursor) set];
     self.needsDisplay = YES;
 }
 - (void)mouseEntered:(NSEvent*)event { [self mouseMoved:event]; }
+- (void)mouseDragged:(NSEvent*)event { [self mouseMoved:event]; }
 - (void)mouseExited:(NSEvent*)event {
     (void)event;
     drawing->items.front().rect = {};
+    [NSCursor.arrowCursor set];
     self.needsDisplay = YES;
 }
 - (void)mouseDown:(NSEvent*)event { pressed = [self hitForEvent:event]; }
 - (void)mouseUp:(NSEvent*)event {
     const auto hit = [self hitForEvent:event];
-    const bool activate = hit.index >= 0 && hit.index == pressed.index;
+    const bool activate = self.window.visible && hit.index >= 0 && hit.index == pressed.index;
     pressed = {};
     if (activate) {
         auto owner = app;
@@ -99,7 +106,7 @@ void hideChild(NSPanel* p) {
         [owner activate:hit];
     }
 }
-- (void)cancelOperation:(id)sender { (void)sender; [app hideQuickMenu]; }
+- (void)cancelOperation:(id)sender { (void)sender; pressed = {}; [app hideQuickMenu]; }
 - (void)keyDown:(NSEvent*)event {
     if (event.keyCode == 53) [self cancelOperation:self];
     else [super keyDown:event];
@@ -116,8 +123,8 @@ void hideChild(NSPanel* p) {
 }
 @end
 @implementation GadgetView
-- (void)mouseEntered:(NSEvent*)event { (void)event; [app pointerChanged]; }
-- (void)mouseMoved:(NSEvent*)event { (void)event; [app pointerChanged]; }
+- (void)mouseMoved:(NSEvent*)event { [app pointerChangedAt:[self.window convertPointToScreen:event.locationInWindow]]; }
+- (void)mouseEntered:(NSEvent*)event { [self mouseMoved:event]; }
 - (void)mouseExited:(NSEvent*)event {
     (void)event;
     [NSCursor.arrowCursor set];
@@ -145,7 +152,7 @@ void hideChild(NSPanel* p) {
         owner->model->view.reorder.begin(owner->model->config.rows.size(), i);
         [owner animate];
     }
-    [owner pointerChanged];
+    [self mouseMoved:event];
 }
 - (void)mouseDragged:(NSEvent*)event {
     if (!trackingPress) return;
@@ -161,7 +168,7 @@ void hideChild(NSPanel* p) {
         moved = true;
         [self.window setFrameOrigin:NSMakePoint(originAtPress.x + dx, originAtPress.y + dy)];
         [owner pointerChanged];
-    } else [owner pointerChanged];
+    } else [self mouseMoved:event];
 }
 - (void)mouseUp:(NSEvent*)event {
     if (!trackingPress) return;
@@ -178,7 +185,7 @@ void hideChild(NSPanel* p) {
         owner->model->saveConfigChecked();
         return;
     }
-    [owner pointerChanged];
+    [self mouseMoved:event];
     auto& drag = owner->model->view.reorder;
     if (drag.dragging()) {
         owner->model->commitAccountReorder(steadyMillis());
@@ -257,7 +264,7 @@ void hideChild(NSPanel* p) {
     bar->app = self;
     bar->isBar = YES;
     bar->drawing = &toolbar;
-    barPanel = panel(bar, YES);
+    barPanel = panel(bar, YES, [InteractivePanel class]);
     DrawingView* tip = [DrawingView new];
     tip->drawing = &detail;
     tooltip = panel(tip, NO);
@@ -356,10 +363,13 @@ void hideChild(NSPanel* p) {
         [cardPanel invalidateShadow];
     }
     card.needsDisplay = YES;
-    statusItem.button.toolTip = stringValue(formatTraySummary(config.rows, state.now));
+    statusItem.button.toolTip = stringValue(formatTraySummary(config.rows, state.now, 1024));
     [self pointerChanged];
 }
 - (void)pointerChanged {
+    [self pointerChangedAt:NSEvent.mouseLocation];
+}
+- (void)pointerChangedAt:(NSPoint)mouse {
     if (menuPanel.visible || !cardPanel.visible || card->moved || closing) {
         card.toolTip = nil;
         hideChild(barPanel);
@@ -368,13 +378,11 @@ void hideChild(NSPanel* p) {
     }
     auto& state = model->view;
     const auto& config = model->config;
-    NSPoint mouse = NSEvent.mouseLocation;
     NSPoint inCard = [card convertPoint:[card.window convertPointFromScreen:mouse] fromView:nil];
     const bool inside = NSPointInRect(inCard, card.bounds);
     const bool inBar = barPanel.visible && NSPointInRect(mouse, barPanel.frame);
     const auto hit = inside ? layout.hit(inCard.x, inCard.y) : Hit{};
-    const auto tip = hit.action == Action::UpdateClis && state.manualUpdateFeedback && !state.cliUpdateStatus.empty()
-        ? std::wstring_view(state.cliUpdateStatus) : hit.tip;
+    const auto tip = state.tooltip(hit);
     card.toolTip = tip.empty() ? nil : stringValue(tip);
     if (state.setPointer(hit, card->pressed)) {
         layout = makeLayout(config, state);
@@ -384,12 +392,12 @@ void hideChild(NSPanel* p) {
     const NSRect owner = [card.window convertRectToScreen:[card convertRect:card.bounds toView:nil]];
     const NSRect work = card.window.screen.visibleFrame;
     auto cursorAction = hit.action;
-    if (state.face == Face::Gadget && !config.compact && (inside || inBar)) {
+    if (state.face == Face::Gadget && !config.compact && (inside || inBar || bar->trackingPress)) {
         const NSPoint p = [bar convertPoint:[barPanel convertPointFromScreen:mouse] fromView:nil];
         auto action = inBar ? toolbar.hit(p.x, p.y).action : Action::Surface;
         if (inBar) cursorAction = action;
         const bool below = NSMaxY(owner) + hoverBarHeight > NSMaxY(work);
-        toolbar = makeHoverBarLayout(state.light, below, config.compact, state.spin, action);
+        toolbar = makeHoverBarLayout(state.light, below, config.compact, state.spin, action, bar->pressed.action);
         NSRect r = NSMakeRect(std::clamp(NSMaxX(owner) - toolbar.width, NSMinX(work), NSMaxX(work) - toolbar.width),
                               below ? std::max(NSMinY(work), NSMinY(owner) - toolbar.height) : NSMaxY(owner),
                               toolbar.width, toolbar.height);
@@ -399,7 +407,7 @@ void hideChild(NSPanel* p) {
         bar.needsDisplay = YES;
     } else hideChild(barPanel);
     if (state.reorder.dragging()) [NSCursor.closedHandCursor set];
-    else if (inside || inBar) {
+    else if (inside || inBar || bar->trackingPress) {
         NSCursor* cursor = cursorAction == Action::ReorderAccount ? NSCursor.openHandCursor :
             cursorAction == Action::Surface || cursorAction == Action::Detail ? NSCursor.arrowCursor : NSCursor.pointingHandCursor;
         [cursor set];
@@ -495,6 +503,7 @@ void hideChild(NSPanel* p) {
     if (localClicks) [NSEvent removeMonitor:localClicks];
     if (globalClicks) [NSEvent removeMonitor:globalClicks];
     localClicks = globalClicks = nil;
+    if (menuPanel.visible) [NSCursor.arrowCursor set];
     hideChild(menuPanel);
     menuPanel = nil;
 }

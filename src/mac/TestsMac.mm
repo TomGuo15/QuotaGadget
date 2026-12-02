@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CALayer.h>
 #import "MacApp.h"
+#include "../../tests/TextFitTests.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -79,6 +80,83 @@ void clickStatus(NSStatusBarButton* button, NSEventType type) {
     testApp.statusEvent = nil;
     if (!sent) throw std::runtime_error("status button has no action target");
 }
+void hover(NSView* view, NSPoint point) {
+    [view mouseMoved:mouse(view, point, NSEventTypeMouseMoved, 0)];
+}
+void checkToolbarPointer(MacApp* app) {
+    auto card = (NSView*)app->card;
+    auto bar = (NSView*)app->bar;
+    const auto detail = actionPoint(app->layout, Action::Detail);
+    hover(card, detail);
+    if (!app->barPanel.visible || !app->tooltip.visible || NSCursor.currentCursor != NSCursor.arrowCursor)
+        throw std::runtime_error("account hover must open its detail and toolbar with an arrow cursor");
+    const auto compact = actionPoint(app->toolbar, Action::ToggleCompact);
+    const auto gear = actionPoint(app->toolbar, Action::Settings);
+    const auto pressed = [&] {
+        return std::any_of(app->toolbar.items.begin(), app->toolbar.items.end(), [&](const Item& item) {
+            return item.mark == Mark::Box && item.rect.contains(compact.x, compact.y) && item.opacity < 1;
+        });
+    };
+    hover(bar, NSMakePoint(1, 1));
+    if (NSCursor.currentCursor != NSCursor.arrowCursor)
+        throw std::runtime_error("toolbar margin must use the arrow");
+    hover(bar, compact);
+    if (NSCursor.currentCursor != NSCursor.pointingHandCursor || pressed())
+        throw std::runtime_error("toolbar hover cursor or idle opacity");
+    [bar mouseDown:mouse(bar, compact, NSEventTypeLeftMouseDown)];
+    if (!pressed()) throw std::runtime_error("toolbar press must paint immediately");
+    [bar mouseDragged:mouse(bar, NSMakePoint(-200, -200), NSEventTypeLeftMouseDragged)];
+    if (pressed() || !app->barPanel.visible || NSCursor.currentCursor != NSCursor.arrowCursor)
+        throw std::runtime_error("toolbar drag outside must clear pressed paint and restore the arrow");
+    [bar mouseDragged:mouse(bar, gear, NSEventTypeLeftMouseDragged)];
+    if (pressed()) throw std::runtime_error("toolbar drag to another action retained pressed paint");
+    [bar mouseUp:mouse(bar, gear, NSEventTypeLeftMouseUp)];
+    if (app->model->view.face != Face::Gadget || app->model->config.compact)
+        throw std::runtime_error("toolbar drag between actions activated one");
+    [bar mouseDown:mouse(bar, compact, NSEventTypeLeftMouseDown)];
+    escape(bar);
+    [bar mouseUp:mouse(bar, compact, NSEventTypeLeftMouseUp)];
+    hover(card, detail);
+    hover(bar, compact);
+    if (pressed() || app->model->config.compact)
+        throw std::runtime_error("toolbar Escape must clear the press and discard the release");
+    click(bar, compact);
+    if (!app->model->config.compact || app->barPanel.visible)
+        throw std::runtime_error("toolbar single click must switch to Compact and hide the toolbar");
+    const auto expand = actionPoint(app->layout, Action::ToggleCompact);
+    hover(card, expand);
+    if (NSCursor.currentCursor != NSCursor.pointingHandCursor)
+        throw std::runtime_error("Compact expand must use the pointing hand");
+    click(card, expand);
+    if (app->model->config.compact) throw std::runtime_error("Compact expand single click was ignored");
+}
+void checkSettingsPointer(MacApp* app) {
+    auto card = (NSView*)app->card;
+    const auto row = actionPoint(app->layout, Action::ReorderAccount);
+    hover(card, row);
+    if (card.toolTip || app->tooltip.visible || NSCursor.currentCursor != NSCursor.openHandCursor)
+        throw std::runtime_error("Settings row hover must show only the grab cursor");
+    [card mouseDown:mouse(card, row, NSEventTypeLeftMouseDown)];
+    if (NSCursor.currentCursor != NSCursor.closedHandCursor || !app->model->view.reorder.dragging())
+        throw std::runtime_error("Settings row press must use the closed-hand cursor");
+    escape(card);
+    const auto remove = actionPoint(app->layout, Action::Remove);
+    hover(card, remove);
+    if (![card.toolTip isEqualToString:@"Remove account"] || NSCursor.currentCursor != NSCursor.pointingHandCursor)
+        throw std::runtime_error("remove button lost its tooltip or pointing hand");
+    auto& state = app->model->view;
+    state.cliUpdateAvailable = state.manualUpdateFeedback = true;
+    for (auto feedback : {L"Up to date", L"CLIs up to date", L"CLI check failed", L"Updated · Reopen app"}) {
+        state.cliUpdateStatus = feedback;
+        [app arrange];
+        hover(card, actionPoint(app->layout, Action::UpdateClis));
+        if (state.cliUpdateStatus == L"Up to date" || state.cliUpdateStatus == L"CLIs up to date") {
+            if (card.toolTip) throw std::runtime_error("redundant up-to-date tooltip");
+        } else if (![card.toolTip isEqualToString:[NSString stringWithUTF8String:wideToUtf8(feedback).c_str()]]) {
+            throw std::runtime_error("update button lost its actionable feedback");
+        }
+    }
+}
 void checkWidgetControls() {
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     [NSApp finishLaunching];
@@ -106,6 +184,7 @@ void checkWidgetControls() {
     auto surface = (NSView*)app->card;
     if (surface.superview != effect || !NSEqualSizes(surface.frame.size, panel.frame.size))
         throw std::runtime_error("card must fill the panel's visual effect view");
+    checkToolbarPointer(app);
     click(surface, NSMakePoint(25, 25), 2);
     if (!app->model->config.compact || !loadConfigFile(fixture.path).compact || app->layout.glass ||
         effect.layer.cornerRadius != 20 || NSMaxY(panel.frame) != NSMaxY(normal) || NSMinX(panel.frame) != NSMinX(normal))
@@ -141,14 +220,33 @@ void checkWidgetControls() {
         throw std::runtime_error("card quick menu placement and native glass");
     auto menuView = app->menuPanel.contentView.subviews.lastObject;
     const NSPoint settingsRow = actionPoint(app->menuLayout, Action::Settings);
-    [menuView mouseMoved:mouse(menuView, settingsRow, NSEventTypeMouseMoved, 0)];
-    if (!app->menuLayout.items.front().rect.contains(settingsRow.x, settingsRow.y))
+    hover(menuView, settingsRow);
+    if (!app->menuLayout.items.front().rect.contains(settingsRow.x, settingsRow.y) ||
+        NSCursor.currentCursor != NSCursor.pointingHandCursor)
         throw std::runtime_error("menu hover missed Settings");
+    const auto hideRow = actionPoint(app->menuLayout, Action::Hide);
+    const auto divider = NSMakePoint(settingsRow.x, (settingsRow.y + hideRow.y) / 2);
+    for (auto empty : {divider, NSMakePoint(1, 1)}) {
+        hover(menuView, empty);
+        if (app->menuLayout.items.front().rect.w || NSCursor.currentCursor != NSCursor.arrowCursor)
+            throw std::runtime_error("quick menu margin and divider must clear hover and use the arrow");
+    }
+    hover(menuView, settingsRow);
+    [menuView mouseExited:mouse(menuView, NSZeroPoint, NSEventTypeMouseMoved, 0)];
+    if (app->menuLayout.items.front().rect.w || NSCursor.currentCursor != NSCursor.arrowCursor)
+        throw std::runtime_error("quick menu exit must clear hover and restore the arrow");
+    [menuView mouseUp:mouse(menuView, settingsRow, NSEventTypeLeftMouseUp)];
+    [menuView rightMouseUp:mouse(menuView, settingsRow, NSEventTypeRightMouseUp)];
+    [menuView mouseDown:mouse(menuView, settingsRow, NSEventTypeLeftMouseDown)];
+    [menuView mouseUp:mouse(menuView, hideRow, NSEventTypeLeftMouseUp)];
+    if (!app->menuPanel.visible || !panel.visible || app->model->view.face != Face::Gadget)
+        throw std::runtime_error("quick menu must ignore stray releases and releases on a different action");
     click(menuView, settingsRow);
     if (app->menuPanel.visible || app->model->view.face != Face::Settings)
         throw std::runtime_error("Settings click did not activate and dismiss the menu");
     if (effect.layer.cornerRadius != 16 || app->layout.glass || NSMaxY(panel.frame) != NSMaxY(moved))
         throw std::runtime_error("Settings native glass and top-edge anchor");
+    checkSettingsPointer(app);
     click(surface, actionPoint(app->layout, Action::AlwaysOnTop));
     if (panel.level != NSNormalWindowLevel || app->model->config.alwaysOnTop || loadConfigFile(fixture.path).alwaysOnTop)
         throw std::runtime_error("Settings Always on top must persist and lower the panel");
@@ -177,8 +275,25 @@ void checkWidgetControls() {
         checkVisible(!visible);
     }
     clickStatus(button, NSEventTypeRightMouseUp);
-    escape(app->menuPanel.contentView.subviews.lastObject);
-    if (app->menuPanel.visible || !panel.visible) throw std::runtime_error("Escape must dismiss only the menu");
+    menuView = app->menuPanel.contentView.subviews.lastObject;
+    [menuView mouseDown:mouse(menuView, settingsRow, NSEventTypeLeftMouseDown)];
+    auto release = mouse(menuView, settingsRow, NSEventTypeLeftMouseUp);
+    escape(menuView);
+    [menuView mouseUp:release];
+    if (app->menuPanel.visible || !panel.visible || app->model->view.face != Face::Gadget)
+        throw std::runtime_error("quick menu Escape must dismiss only the menu and discard the release");
+
+    auto& rows = app->model->config.rows;
+    rows.clear();
+    for (int i = 0; i < 6; ++i) {
+        rows.push_back({{ProviderKind::Codex, {}}, {}});
+        rows.back().quota.email = "fixture" + std::to_string(i) + "@example.test";
+        rows.back().quota.windows = {{"5h", 0, 0}, {"week", 0, 0}};
+    }
+    [app arrange];
+    if (button.toolTip.length <= 127 || ![button.toolTip containsString:@"fixture5"] ||
+        [button.toolTip componentsSeparatedByString:@"\n"].count != rows.size())
+        throw std::runtime_error("status item must keep all six account summaries past the Windows size limit");
 }
 void checkWidgetStartup() {
     for (bool noTray : {false, true}) {
@@ -208,6 +323,7 @@ void checkWidgetStartup() {
 }
 void macPresentationTests() {
     testMacRenderer();
+    requireLayoutTextFit(macTextWidth);
     const AppConfig config;
     const auto settings = makeSettingsLayout(config, {});
     if (std::any_of(settings.items.begin(), settings.items.end(), [](const Item& i) { return i.text == L"Close"; }))

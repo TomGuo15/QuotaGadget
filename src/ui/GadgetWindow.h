@@ -8,6 +8,8 @@
 
 namespace qg {
 
+namespace test { void windowChrome(); }
+
 class GadgetWindow {
 public:
     explicit GadgetWindow(AppOptions);
@@ -16,6 +18,7 @@ public:
 
 private:
     friend class SettingsController;
+    friend void test::windowChrome();
     static constexpr UINT trayEvent = WM_APP + 2;
     static constexpr UINT initialRefresh = WM_APP + 3;
     static constexpr UINT_PTR pollTimer = 1;

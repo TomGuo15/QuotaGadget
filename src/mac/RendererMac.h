@@ -7,7 +7,7 @@ namespace qg {
 
 // Coordinates are logical points, with the origin at the top left.
 void drawLayout(CGContextRef context, const Layout&);
-TextExtent macTextExtent(const Item&);
+float macTextWidth(const Item&);
 Layout makeMacTooltipLayout(std::wstring_view text, bool light, float maxWidth, float maxHeight);
 // AppKit screen coordinates, with the origin at the bottom left.
 CGPoint macTooltipOrigin(CGRect owner, CGRect visibleFrame, CGSize tooltip, bool compact);

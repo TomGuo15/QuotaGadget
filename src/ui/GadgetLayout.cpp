@@ -60,13 +60,12 @@ struct PrimaryWindows {
     const QuotaWindow* week{};
     const QuotaWindow* other{};
     const QuotaWindow* single() const { return five ? five : week ? week : other; }
-    const QuotaWindow* preferred() const { return week ? week : single(); }
 };
 
-PrimaryWindows primaryWindows(const AccountRow& row, std::string_view pool = "Gemini") {
+PrimaryWindows primaryWindows(const AccountRow& row) {
     PrimaryWindows result;
     for (const auto& window : row.quota.windows) {
-        if (row.account.provider == ProviderKind::Antigravity && quotaPool(window.name) != pool) continue;
+        if (row.account.provider == ProviderKind::Antigravity && quotaPool(window.name) != "Gemini") continue;
         if (quotaPeriod(window.name) == QuotaPeriod::FiveHour)
             result.five = &window;
         else if (quotaPeriod(window.name) == QuotaPeriod::Weekly)
@@ -77,23 +76,12 @@ PrimaryWindows primaryWindows(const AccountRow& row, std::string_view pool = "Ge
     return result;
 }
 
-struct GaugeWindows {
-    const QuotaWindow* top;
-    const QuotaWindow* bottom;
-};
-
-GaugeWindows gaugeWindows(const AccountRow& row, const PrimaryWindows& primary) {
-    if (row.account.provider == ProviderKind::Antigravity)
-        return {primary.preferred(), primaryWindows(row, "Claude").preferred()};
-    return {primary.single(), primary.five ? primary.week : nullptr};
-}
-
 struct GadgetBuilder : Builder {
     const AppConfig& cfg;
     const View& v;
     GadgetBuilder(const AppConfig& config, const View& view) : Builder(view.light), cfg(config), v(view) {}
-    void quotaPercent(Rect r, const QuotaWindow& w, Align align, float size = 12) {
-        auto& pct = text(r, percent(w), size, Ink::Primary, true, align);
+    void quotaPercent(Rect r, const QuotaWindow& w, Align align) {
+        auto& pct = text(r, percent(w), 12, Ink::Primary, true, align);
         pct.mono = true;
         pct.rgb = quotaGradient(v.light, static_cast<float>(remainingPercent(w)) / 100);
     }
@@ -103,7 +91,7 @@ struct GadgetBuilder : Builder {
         text({107, y, 38, 19}, formatCountdown(w.resetEpoch, v.now), 11, Ink::SecondaryText, false, Align::Right)
             .mono = true;
     }
-    void gaugeIcon(const AccountRow& row, GaugeWindows windows, Rect gauge, float stroke, float icon) {
+    void gaugeIcon(const AccountRow& row, const PrimaryWindows& windows, Rect gauge, float stroke, float icon) {
         auto arc = [&](const QuotaWindow& w, float start, float sweep) {
             auto& item = add(Mark::Arc, gauge);
             item.radius = (gauge.w - stroke) / 2;
@@ -114,10 +102,10 @@ struct GadgetBuilder : Builder {
                                 ? static_cast<float>(std::clamp(100.0 - w.usedPercent, 0.0, 100.0) / 100)
                                 : 0;
         };
-        if (windows.top && windows.bottom) {
-            arc(*windows.top, -168, 156);
-            arc(*windows.bottom, 168, -156);
-        } else if (const auto* single = windows.top ? windows.top : windows.bottom) {
+        if (windows.five && windows.week) {
+            arc(*windows.five, -168, 156);
+            arc(*windows.week, 168, -156);
+        } else if (const auto* single = windows.single()) {
             arc(*single, -212, 244);
         }
         const float inset = (gauge.w - icon) / 2;
@@ -165,7 +153,7 @@ struct GadgetBuilder : Builder {
             const bool hovered = static_cast<int>(i) == v.hoveredRow;
             const auto highlight = out.items.size();
             if (hovered) box({5, top - 4, out.width - 10, 0}, Ink::Tonal, 9);
-            gaugeIcon(row, gaugeWindows(row, windows), {11, y, 38, 38}, 4, 16);
+            gaugeIcon(row, windows, {11, y, 38, 38}, 4, 16);
             if (windows.five && windows.week) {
                 radialValue(*windows.five, L"5h", y);
                 radialValue(*windows.week, L"Wk", y + 19);
@@ -230,19 +218,14 @@ struct GadgetBuilder : Builder {
         for (size_t i = 0; i < cfg.rows.size() && x < out.width - 25; ++i, x += pitch) {
             if (x + pitch <= out.viewport.x) continue;
             const auto& row = cfg.rows[i];
-            const auto windows = gaugeWindows(row, primaryWindows(row));
+            const auto windows = primaryWindows(row);
             if (static_cast<int>(i) == v.hoveredRow) box({x - 3, 4, pitch - 2, 32}, Ink::Tonal, 14);
             gaugeIcon(row, windows, {x, 7, 26, 26}, 2.8f, 13);
-            if (row.account.provider == ProviderKind::Antigravity && windows.top && windows.bottom) {
-                quotaPercent({x + 29, 6, 36, 14}, *windows.top, Align::Left, 10);
-                quotaPercent({x + 29, 20, 36, 14}, *windows.bottom, Align::Left, 10);
-            } else {
-                const Rect value{x + 29, 5, 36, out.height - 10};
-                if (const auto* primary = windows.bottom ? windows.bottom : windows.top)
-                    quotaPercent(value, *primary, Align::Left);
-                else
-                    text(value, L"—", 12, Ink::SecondaryText);
-            }
+            const Rect value{x + 29, 5, 36, out.height - 10};
+            if (const auto* primary = windows.week ? windows.week : windows.single())
+                quotaPercent(value, *primary, Align::Left);
+            else
+                text(value, L"—", 12, Ink::SecondaryText);
             region({x, 0, pitch, out.height}, Action::Detail, {}, static_cast<int>(i));
         }
         if (cfg.rows.empty()) text({x, 0, 80, out.height}, L"No accounts", 11, Ink::SecondaryText);

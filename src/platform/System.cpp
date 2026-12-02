@@ -1,13 +1,17 @@
 #include "System.h"
 #include "AppInstall.h"
+#include "FileSystem.h"
 #include "core/Types.h"
 #include <shellapi.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 #include <string>
 
 namespace qg {
 
-bool setLaunchAtStartup(bool enable) {
-    constexpr auto runKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+namespace {
+constexpr auto runKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+bool writeStartupValue(bool enable, const std::wstring& path) {
     RegKeyHandle key;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, runKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key.value, nullptr) !=
         ERROR_SUCCESS)
@@ -16,11 +20,36 @@ bool setLaunchAtStartup(bool enable) {
         const auto result = RegDeleteValueW(key.value, L"QuotaGadget");
         return result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND;
     }
-    const auto path = installedAppPath();
     if (path.empty()) return false;
     const auto command = joinText({L"\"", path, L"\" --startup"});
     return RegSetValueExW(key.value, L"QuotaGadget", 0, REG_SZ, reinterpret_cast<const BYTE*>(command.c_str()),
                           static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
+}
+
+bool setLaunchAtStartup(bool enable) {
+    return !environment(L"QUOTAGADGET_INSTALL_DIR").empty() || writeStartupValue(enable, installedAppPath());
+}
+
+void updateInstallShortcuts(const std::wstring& target) {
+    if (environment(L"QUOTAGADGET_INSTALL_DIR").empty() &&
+        RegGetValueW(HKEY_CURRENT_USER, runKey, L"QuotaGadget", RRF_RT_ANY, nullptr, nullptr, nullptr) == ERROR_SUCCESS)
+        writeStartupValue(true, target);
+
+    const auto roaming = environment(L"APPDATA");
+    if (roaming.empty()) return;
+    const auto programs = joinPath(roaming, L"Microsoft\\Windows\\Start Menu\\Programs");
+    try {
+        createDirectories(programs);
+    } catch (const std::exception&) {
+        return; // A read-only Start Menu must not prevent launch.
+    }
+    Microsoft::WRL::ComPtr<IShellLinkW> link;
+    Microsoft::WRL::ComPtr<IPersistFile> file;
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) &&
+        SUCCEEDED(link->SetPath(target.c_str())) && SUCCEEDED(link->SetWorkingDirectory(parentPath(target).c_str())) &&
+        SUCCEEDED(link.As(&file)))
+        file->Save(joinPath(programs, L"QuotaGadget.lnk").c_str(), TRUE);
 }
 
 bool systemUsesLightTheme(const wchar_t* value) {

@@ -88,31 +88,6 @@ function New-IconFrame([int]$size, [string]$kind) {
     return $lo
 }
 
-function Write-IconDib([BinaryWriter]$writer, [Bitmap]$bitmap) {
-    $size = $bitmap.Width
-    $maskStride = 4 * [int][Math]::Ceiling($size / 32)
-    $mask = [byte[]]::new($size * $maskStride)
-    $writer.Write([uint32]40)             # BITMAPINFOHEADER
-    $writer.Write([int]$size)
-    $writer.Write([int](2 * $size))       # XOR and AND heights combined
-    $writer.Write([uint16]1)
-    $writer.Write([uint16]32)
-    $writer.Write([uint32]0)              # BI_RGB
-    $writer.Write([uint32]($size * $size * 4))
-    $writer.Write([byte[]]::new(16))      # resolution and palette fields
-    for ($row = 0; $row -lt $size; $row++) {
-        for ($x = 0; $x -lt $size; $x++) {
-            $pixel = $bitmap.GetPixel($x, $size - 1 - $row)
-            $writer.Write($pixel.ToArgb()) # little-endian BGRA
-            if ($pixel.A -eq 0) {
-                $byte = $row * $maskStride + ($x -shr 3)
-                $mask[$byte] = $mask[$byte] -bor (0x80 -shr ($x % 8))
-            }
-        }
-    }
-    $writer.Write($mask)
-}
-
 function Write-IndexedPng([Stream]$stream, [Bitmap]$bitmap, [bool]$tile) {
     $size = $bitmap.Width
     $indices = [byte[]]::new($size * $size)
@@ -127,6 +102,7 @@ function Write-IndexedPng([Stream]$stream, [Bitmap]$bitmap, [bool]$tile) {
             } elseif ($tile) {
                 # Subdivide coarse RGB bins along the blue-to-cyan-to-white gradient.
                 $step = if ($p.B -lt 128) { 2 } else { 3 }
+                if ($size -lt 256) { $step++ }
                 $shade = ([int]$p.R + $p.G) -shr $step
                 $key = 0x1000000 + ($p.ToArgb() -band 0xC0C0C0) + $shade
             } else {
@@ -183,13 +159,7 @@ foreach ($kind in 'Gadget','TrayDark','TrayLight') {
     $frames = foreach ($size in $sizes) {
         $bitmap = New-IconFrame $size $kind
         $payload = [MemoryStream]::new()
-        if ($kind -eq 'Gadget' -and $size -lt 256) {
-            $dib = [BinaryWriter]::new($payload)
-            Write-IconDib $dib $bitmap
-            $dib.Dispose()
-        } else {
-            Write-IndexedPng $payload $bitmap ($kind -eq 'Gadget')
-        }
+        Write-IndexedPng $payload $bitmap ($kind -eq 'Gadget')
         $bitmap.Dispose()
         $frame = $payload.ToArray()
         $payload.Dispose()

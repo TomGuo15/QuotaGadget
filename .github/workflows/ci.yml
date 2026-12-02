@@ -20,33 +20,9 @@ jobs:
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           powershell -NoProfile -ExecutionPolicy Bypass -File build\build-cpp.ps1 -RenderPreviews obj\v1-previews
-      - name: Verify Windows relaunch from a spaced path and stale update cleanup
+      - name: Verify Windows self-install, shortcut, relaunch and activation
         shell: powershell
-        run: |
-          $fixture = Join-Path $env:RUNNER_TEMP "QuotaGadget relaunch $([guid]::NewGuid())"
-          $env:APPDATA = Join-Path $fixture 'roaming'
-          $env:LOCALAPPDATA = Join-Path $fixture 'local'
-          $env:USERPROFILE = $fixture
-          $env:HOME = $fixture
-          $data = Join-Path $env:APPDATA 'QuotaGadget'
-          New-Item -ItemType Directory -Path $data -Force | Out-Null
-          '{"accounts":[],"autoUpdateApp":false,"autoUpdateClis":false}' |
-            Set-Content -Encoding ascii (Join-Path $data 'accounts.json')
-          $app = Join-Path $fixture 'QuotaGadget.exe'
-          try {
-            Copy-Item dist/QuotaGadget.exe $app
-            Copy-Item $app "$app.old"
-            'partial update' | Set-Content -Encoding ascii "$app.new"
-            & .\obj\cpp-release\QuotaGadgetTests.exe --smoke-relaunch $app
-            if ($LASTEXITCODE -ne 0) { throw 'Relaunch smoke check failed.' }
-            if ((Test-Path -LiteralPath "$app.old") -or (Test-Path -LiteralPath "$app.new") -or
-                !(Test-Path -LiteralPath $app)) {
-              throw 'Normal startup did not remove the stale updater files and retain the executable.'
-            }
-            Write-Host 'PASS startup removed .old and .new without deleting the executable'
-          } finally {
-            Remove-Item -LiteralPath $fixture -Recurse -Force
-          }
+        run: .\tests\WindowsSelfInstall.ps1
       - name: Smoke-test the Windows installer with a local release
         shell: powershell
         run: |

@@ -13,7 +13,8 @@ namespace test { void windowChrome(); }
 class GadgetWindow {
 public:
     explicit GadgetWindow(AppOptions);
-    int show(HINSTANCE);
+    bool open(HINSTANCE, const wchar_t* windowClass);
+    static constexpr UINT showWidgetMessage = WM_APP + 7;
     bool relaunchOnExit = false;
 
 private:

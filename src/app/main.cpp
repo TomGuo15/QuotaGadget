@@ -1,10 +1,82 @@
 #include "Relaunch.h"
 #include "ui/GadgetWindow.h"
-#include <cstring>
 #include <objbase.h>
 #include <shellapi.h>
 
 namespace qg {
+namespace {
+// Serialize installation and window creation. Release ownership before entering the message loop
+// so another launcher can find the fully initialized window, even on simultaneous first launches.
+struct StartupLock {
+    KernelHandle mutex;
+    bool owned = false;
+    void release() {
+        if (owned) ReleaseMutex(mutex.value);
+        owned = false;
+    }
+    ~StartupLock() { release(); }
+};
+
+bool closeForInstall(HWND window, const std::wstring& target, const std::wstring& source) {
+    DWORD pid{};
+    GetWindowThreadProcessId(window, &pid);
+    KernelHandle process(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, pid));
+    if (!process) return !IsWindow(window);
+    wchar_t image[32768];
+    DWORD size = static_cast<DWORD>(std::size(image));
+    if (!QueryFullProcessImageNameW(process.value, 0, image, &size)) return false;
+    const bool knownFile = sameAppFile(image, target) || sameAppFile(image, source);
+    if (!knownFile && !equalPath(fileName(image), L"QuotaGadget.exe")) return false;
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    const auto wait = WaitForSingleObject(process.value, 3000);
+    if (wait == WAIT_OBJECT_0) return true;
+    return wait == WAIT_TIMEOUT && TerminateProcess(process.value, 0) &&
+           WaitForSingleObject(process.value, 2000) == WAIT_OBJECT_0;
+}
+
+int startWidget(HINSTANCE instance, AppOptions options) {
+    StartupLock lock;
+    std::wstring windowClass = L"QuotaGadget.Desktop.Cpp";
+    const auto path = installedAppPath();
+    if (options.isolated) {
+        windowClass += L".Isolated";
+    } else {
+        const auto suffix = installScopeSuffix();
+        windowClass += suffix;
+        lock.mutex = KernelHandle(CreateMutexW(nullptr, FALSE, (L"Local\\QuotaGadget.Desktop" + suffix).c_str()));
+        if (!lock.mutex) return 1;
+        const auto wait = WaitForSingleObject(lock.mutex.value, 10000);
+        lock.owned = wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED;
+        if (!lock.owned) return 1;
+
+        HWND existing = FindWindowW(windowClass.c_str(), nullptr);
+        const auto target = canonicalAppPath();
+        if (!path.empty() && !target.empty() && !sameAppFile(path, target)) {
+            if (existing && closeForInstall(existing, target, path)) existing = nullptr;
+            if (!existing && AppInstall(target).installCopy(path)) {
+                updateInstallShortcuts(target);
+                if (environment(L"QUOTAGADGET_NO_LAUNCH") == L"1" ||
+                    launchReplacement(target, options.startup, options.noTray)) return 0;
+            }
+        } else if (!existing && !target.empty()) cleanInstallSiblings(target);
+        if (existing) {
+            if (!options.startup) {
+                DWORD pid{};
+                GetWindowThreadProcessId(existing, &pid);
+                AllowSetForegroundWindow(pid);
+                PostMessageW(existing, GadgetWindow::showWidgetMessage, 0, 0);
+            }
+            return 0;
+        }
+    }
+    GadgetWindow app(std::move(options));
+    if (!app.open(instance, windowClass.c_str())) return 1;
+    lock.release();
+    const auto result = windowMessageLoop();
+    if (app.relaunchOnExit && !launchReplacement(path)) return 1;
+    return result;
+}
+}
 
 int runApplication(HINSTANCE instance) {
     int argc = 0;
@@ -23,27 +95,7 @@ int runApplication(HINSTANCE instance) {
     const bool interactive = !options.isolated;
     try {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        KernelHandle mutex(options.isolated ? nullptr
-                                            : CreateMutexW(nullptr, FALSE, L"Local\\QuotaGadget.Desktop"));
-        if (!options.isolated && (!mutex || GetLastError() == ERROR_ALREADY_EXISTS))
-            result = mutex ? 0 : 1;
-        else {
-            const auto path = installedAppPath();
-            if (interactive && !path.empty()) {
-                auto stale = path + L".old";
-                DeleteFileW(stale.c_str());
-                constexpr std::wstring_view suffix = L".new";
-                // Reuse the .old buffer; both suffixes have the same length.
-                std::memcpy(stale.data() + path.size(), suffix.data(), suffix.size() * sizeof(wchar_t));
-                DeleteFileW(stale.c_str());
-            }
-            GadgetWindow app(std::move(options));
-            result = app.show(instance);
-            if (app.relaunchOnExit) {
-                mutex = {};
-                if (!launchReplacement(path)) result = 1;
-            }
-        }
+        result = startWidget(instance, std::move(options));
     } catch (...) {
         if (interactive)
             MessageBoxW(nullptr, L"Could not load gadget settings. Check accounts.json and reopen the gadget.",

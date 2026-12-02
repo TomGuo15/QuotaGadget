@@ -40,7 +40,7 @@ Persistent, draggable desktop widget for Windows and macOS that tracks live **Co
 
 ## Install
 
-**Windows x64 (PowerShell):**
+**Windows x64** — Run `QuotaGadget.exe` to install it to `%LOCALAPPDATA%\Programs\QuotaGadget\QuotaGadget.exe`. You can then delete the downloaded copy. You can also install with PowerShell.
 
 ```powershell
 irm https://raw.githubusercontent.com/TomGuo15/QuotaGadget/main/install.ps1 | iex

@@ -276,8 +276,11 @@ AppOptions parseAppOptions(int argc, wchar_t* argv[]) {
         else
             fail("Invalid arguments");
     }
-    if (options.isolated == options.config.empty() || (options.noTray && !options.isolated))
+    if (options.isolated == options.config.empty())
         fail("Isolated mode requires a config path");
+#ifndef _WIN32
+    if (options.noTray && !options.isolated) fail("No-tray mode requires isolated mode");
+#endif
     if (options.isolated) {
         const std::wstring protectedDirs[]{gadgetHomeDir(), defaultProfileDir(ProviderKind::Codex),
                                            defaultProfileDir(ProviderKind::Claude)};

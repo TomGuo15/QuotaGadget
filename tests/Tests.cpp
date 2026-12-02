@@ -31,6 +31,7 @@ void cliSettingsTests();
 void appUpdateTests();
 void providerParserTests();
 void windowChrome();
+void installPathTests();
 void coreContracts();
 void appModelTests();
 void typedWorker();
@@ -345,6 +346,7 @@ int runAll() {
                           {"compact compatibility", compactCompatibility},
                           {"layout and hit testing", layoutTests},
 #ifdef _WIN32
+                          {"Windows install paths and file identity", installPathTests},
                           {"frameless DWM popup", qg::test::windowChrome},
 #endif
                           {"provider parsers", qg::test::providerParserTests},

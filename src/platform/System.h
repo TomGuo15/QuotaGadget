@@ -7,6 +7,7 @@ namespace qg {
 bool setLaunchAtStartup(bool enable);
 
 #ifdef _WIN32
+void updateInstallShortcuts(const std::wstring& target);
 bool systemUsesLightTheme(const wchar_t* value);
 
 class TrayIcon {

@@ -5,10 +5,6 @@
 
 namespace qg {
 
-namespace {
-constexpr wchar_t windowClass[] = L"QuotaGadget.Desktop.Cpp";
-}
-
 void GadgetWindow::close() {
     if (closing) return;
     closing = true;
@@ -29,6 +25,12 @@ LRESULT GadgetWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     switch (msg) {
+    case showWidgetMessage:
+        if (!closing) {
+            visibility(true);
+            arrange(true);
+        }
+        return 0;
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT: {
@@ -237,7 +239,7 @@ LRESULT CALLBACK GadgetWindow::proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
 
 GadgetWindow::GadgetWindow(AppOptions opt)
     : model(std::move(opt)), firstLaunch(!fileExists(model.options.config)) {}
-int GadgetWindow::show(HINSTANCE module) {
+bool GadgetWindow::open(HINSTANCE module, const wchar_t* windowClass) {
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = proc;
@@ -246,7 +248,7 @@ int GadgetWindow::show(HINSTANCE module) {
     wc.lpszClassName = windowClass;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = LoadIconW(module, MAKEINTRESOURCEW(101));
-    if (!RegisterClassExW(&wc)) return 1;
+    if (!RegisterClassExW(&wc)) return false;
     dpi = GetDpiForSystem();
     auto position = [&](std::optional<double> v, int fallback) {
         return v ? static_cast<int>(std::clamp(*v * dpi / 96.0, -1000000.0, 1000000.0)) : fallback;
@@ -258,7 +260,7 @@ int GadgetWindow::show(HINSTANCE module) {
                          position(model.config.left, GetSystemMetrics(SM_CXSCREEN) - width - pixels(20)),
                          position(model.config.top, pixels(20)), width, pixels(initial.height), nullptr, nullptr, module,
                          this))
-        return 1;
+        return false;
     dpi = GetDpiForWindow(hwnd);
     theme();
     arrange();
@@ -275,7 +277,7 @@ int GadgetWindow::show(HINSTANCE module) {
     SetTimer(hwnd, clockTimer, 30000, nullptr);
     scheduleClis();
     PostMessageW(hwnd, initialRefresh, 0, 0);
-    return windowMessageLoop();
+    return true;
 }
 
 } // namespace qg

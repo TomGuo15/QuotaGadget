@@ -74,6 +74,28 @@ bool busyOnSecondCheck(ProviderKind) {
 #endif
 } // namespace
 
+#ifdef _WIN32
+void installPathTests() {
+    Fixture f;
+    Env local(L"LOCALAPPDATA", f.root), defaultInstall(L"QUOTAGADGET_INSTALL_DIR", {});
+    require(equalPath(canonicalAppPath(), (f.root / L"Programs/QuotaGadget/QuotaGadget.exe").lexically_normal().wstring()) &&
+            installScopeSuffix().empty(), "default installation uses LocalAppData and the unscoped instance");
+    const auto dir = f.root / L"test install";
+    Env scoped(L"QUOTAGADGET_INSTALL_DIR", dir);
+    const auto target = canonicalAppPath();
+    const auto alias = (dir / L"alias.exe").wstring();
+    require(equalPath(target, (dir / L"QuotaGadget.exe").wstring()) &&
+            sameAppFile(target, (dir / L"QUOTAGADGET.EXE").wstring()), "normalize a missing target");
+    f.write(target, "fixture");
+    fs::create_hard_link(target, alias);
+    require(sameAppFile(target, alias), "recognize file identity across distinct path names");
+    const auto suffix = installScopeSuffix();
+    Env alternate(L"QUOTAGADGET_INSTALL_DIR", f.root / L"TEST INSTALL" / L".");
+    require(suffix.size() == 9 && suffix.front() == L'.' && suffix == installScopeSuffix(),
+            "equivalent directory spellings use one instance scope");
+}
+#endif
+
 void cliVersionTests() {
     require(parseCliVersion(ProviderKind::Codex, "other output\r\n codex-cli 0.148.0-rc.10+SHA.01 \r\n") ==
                 "0.148.0-rc.10+SHA.01",

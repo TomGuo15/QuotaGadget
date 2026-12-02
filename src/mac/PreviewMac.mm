@@ -137,7 +137,7 @@ int renderMacPreviews(const char* directory) {
                 view.hoveredRow = -1;
                 view.face = Face::Settings;
                 save(dir / (prefix + "settings.png"), makeLayout(config, view));
-                save(dir / (prefix + "menu.png"), makeMacPopupMenuLayout(macQuickMenu(true), light, 0));
+                save(dir / (prefix + "menu.png"), makeMacPopupMenuLayout(buildTrayContextMenu(true, true), light, 0));
             }
             return 0;
         } catch (const std::exception& ex) {

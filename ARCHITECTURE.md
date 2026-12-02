@@ -26,7 +26,7 @@ The test executable connects the same layers to fixtures and offscreen rendering
 
 ## macOS host
 
-`src/mac` supplies the Objective-C++ AppKit entry point, CoreGraphics/CoreText renderer, and platform implementations. An `NSStatusItem` anchors a transient popover. The same layout regions drive drawing and hit testing, including the Settings face. Provider work runs off the main thread and returns results to the AppKit thread. Isolated mode uses the supplied fixture directory and disables discovery, sign-in, quota requests, and updates.
+`src/mac` supplies the Objective-C++ AppKit entry point, CoreGraphics/CoreText renderer, and platform implementations. A draggable `NSPanel` hosts the desktop widget across Spaces. An optional `NSStatusItem` toggles its visibility. The same layout regions drive drawing and hit testing, including the Settings face. Provider work runs off the main thread and returns results to the AppKit thread. Isolated mode uses the supplied fixture directory and disables discovery, sign-in, quota requests, and updates.
 
 The Finder-launched app resolves CLI executables using the augmented child PATH. Service-specific Keychain queries use the system access controls. Configuration, cache, and owned profiles live under `~/Library/Application Support/QuotaGadget`. Launch at login uses ServiceManagement. `build/build-mac.sh` builds and verifies the signed Universal bundle from both architecture slices.
 

@@ -279,9 +279,4 @@ void drawLayout(CGContextRef context, const Layout& layout) {
     CGContextRestoreGState(context);
 }
 
-std::array<MenuItem, 5> macQuickMenu(bool compact) {
-    return {{{Action::Refresh, L"Refresh"}, {Action::ToggleCompact, L"Compact", compact},
-             {Action::Settings, L"Settings"}, {Action::Surface, nullptr}, {Action::Quit, L"Quit", false, true}}};
-}
-
 } // namespace qg

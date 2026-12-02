@@ -462,7 +462,7 @@ void cliSettingsTests() {
     };
     for (const auto* removed : {L"Accounts", L"Add account", L"Preferences", L"Updates", L"Auto-update app", L"Auto-update CLIs"})
         require(!label(removed), "redundant Settings labels removed");
-    require(label(L"No accounts") && label(L"Auto-update") && label(L"v1.2.2") && label(L"Check") &&
+    require(label(L"No accounts") && label(L"Auto-update") && label(appVersionWide) && label(L"Check") &&
             hasAction(layout, Action::AutoUpdateClis) && hasAction(layout, Action::UpdateClis),
             "manual check works with auto off");
     const auto control = [&](Action action) {
@@ -516,7 +516,7 @@ void cliSettingsTests() {
     require(!isolated.prepareCliUpdate(true, isolated.nextUpdateDue()) &&
             !isolated.prepareCliUpdate(false, isolated.nextUpdateDue()) &&
             layout.hit(update.x + update.w / 2, update.y + update.h / 2).action != Action::UpdateClis &&
-            label(L"v1.2.2"),
+            label(appVersionWide),
             "isolated mode prevents manual and automatic update work");
     view.face = Face::Gadget;
     for (bool compact : {false, true}) {

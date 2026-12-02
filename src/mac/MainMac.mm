@@ -1,4 +1,5 @@
 #import "MacApp.h"
+#import <CoreServices/CoreServices.h>
 #import <QuartzCore/CALayer.h>
 #include "platform/System.h"
 #include <algorithm>
@@ -6,9 +7,9 @@
 
 using namespace qg;
 
-@interface QuickMenuPanel : NSPanel
+@interface InteractivePanel : NSPanel
 @end
-@implementation QuickMenuPanel
+@implementation InteractivePanel
 - (BOOL)canBecomeKeyWindow { return YES; }
 @end
 
@@ -108,6 +109,8 @@ void hideChild(NSPanel* p) {
 @interface GadgetView : TrackedView {
 @public
     BOOL isBar;
+    bool trackingPress, moved;
+    NSPoint start, originAtPress;
     Hit pressed;
     float grab;
 }
@@ -130,12 +133,13 @@ void hideChild(NSPanel* p) {
         return;
     }
     [self.window makeFirstResponder:self];
+    trackingPress = true;
+    moved = false;
+    start = [self.window convertPointToScreen:event.locationInWindow];
+    originAtPress = self.window.frame.origin;
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     pressed = drawing->hit(p.x, p.y);
-    if (!isBar && event.clickCount == 2 && drawing->togglesOnDoubleClick(p.x, p.y, owner->model->view.face)) {
-        pressed = {};
-        [owner activate:{Action::ToggleCompact, -1, {}}];
-    } else if (pressed.action == Action::ReorderAccount) {
+    if (pressed.action == Action::ReorderAccount) {
         const auto i = pressed.index;
         grab = p.y - drawing->cards.at(i).y - owner->model->view.reorder.offset(i);
         owner->model->view.reorder.begin(owner->model->config.rows.size(), i);
@@ -144,17 +148,36 @@ void hideChild(NSPanel* p) {
     [owner pointerChanged];
 }
 - (void)mouseDragged:(NSEvent*)event {
+    if (!trackingPress) return;
     auto owner = app;
     if (owner->model->view.reorder.dragging() && !drawing->cards.empty()) {
         NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
         owner->model->view.reorder.move(p.y - drawing->cards.front().y, grab, steadyMillis());
         [owner arrange];
+    } else if (!isBar && (owner->model->view.face == Face::Gadget || pressed.action == Action::Surface)) {
+        const NSPoint now = [self.window convertPointToScreen:event.locationInWindow];
+        const CGFloat dx = now.x - start.x, dy = now.y - start.y;
+        if (!moved && std::abs(dx) <= 4 && std::abs(dy) <= 4) return;
+        moved = true;
+        [self.window setFrameOrigin:NSMakePoint(originAtPress.x + dx, originAtPress.y + dy)];
+        [owner pointerChanged];
     } else [owner pointerChanged];
 }
 - (void)mouseUp:(NSEvent*)event {
+    if (!trackingPress) return;
+    trackingPress = false;
     auto owner = app;
     const Hit down = pressed;
     pressed = {};
+    if (moved) {
+        moved = false;
+        [owner arrange];
+        const NSRect frame = self.window.frame;
+        owner->model->config.left = NSMinX(frame);
+        owner->model->config.top = NSMaxY(NSScreen.screens.firstObject.frame) - NSMaxY(frame);
+        owner->model->saveConfigChecked();
+        return;
+    }
     [owner pointerChanged];
     auto& drag = owner->model->view.reorder;
     if (drag.dragging()) {
@@ -163,22 +186,28 @@ void hideChild(NSPanel* p) {
     } else {
         const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
         const Hit hit = drawing->hit(p.x, p.y);
-        if (hit.action == down.action && hit.index == down.index) [owner activate:hit];
+        if (hit.action == down.action && hit.index == down.index) {
+            if (!isBar && event.clickCount == 2 && drawing->togglesOnDoubleClick(p.x, p.y, owner->model->view.face))
+                [owner activate:{Action::ToggleCompact, -1, {}}];
+            else [owner activate:hit];
+        }
     }
 }
 - (void)cancelOperation:(id)sender {
     (void)sender;
     auto owner = app;
+    if (moved) [self.window setFrameOrigin:originAtPress];
     if (owner->model->view.reorder.dragging()) {
         owner->model->view.reorder.finish(false, steadyMillis());
-        pressed = {};
         [owner animate];
-        [owner arrange];
-    } else if (pressed.action != Action::Surface) {
-        pressed = {};
-        [owner pointerChanged];
-    } else if (owner->model->view.face == Face::Settings) [owner activate:{Action::Done, -1, {}}];
-    else [owner closeCard];
+    } else if (!trackingPress) {
+        if (owner->model->view.face == Face::Settings) [owner activate:{Action::Done, -1, {}}];
+        else [owner setCardVisible:NO];
+        return;
+    }
+    trackingPress = moved = false;
+    pressed = {};
+    [owner arrange];
 }
 - (void)keyDown:(NSEvent*)event {
     if (event.keyCode == 53) [self cancelOperation:self];
@@ -213,12 +242,17 @@ void hideChild(NSPanel* p) {
     card = [GadgetView new];
     card->app = self;
     card->drawing = &layout;
-    auto effect = [NSVisualEffectView new];
+    NSVisualEffectView* effect = [NSVisualEffectView new];
     effect.material = NSVisualEffectMaterialPopover;
     effect.blendingMode = NSVisualEffectBlendingModeBehindWindow;
     effect.state = NSVisualEffectStateActive;
+    effect.wantsLayer = YES;
+    effect.layer.masksToBounds = YES;
     [effect addSubview:card];
     card.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    cardPanel = panel(effect, YES, [InteractivePanel class]);
+    cardPanel.level = model->config.alwaysOnTop ? NSFloatingWindowLevel : NSNormalWindowLevel;
+    cardPanel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
     bar = [GadgetView new];
     bar->app = self;
     bar->isBar = YES;
@@ -227,12 +261,7 @@ void hideChild(NSPanel* p) {
     DrawingView* tip = [DrawingView new];
     tip->drawing = &detail;
     tooltip = panel(tip, NO);
-    if (model->options.noTray) {
-        isolatedPanel = panel(effect, YES);
-        [self arrange];
-        [isolatedPanel center];
-        [isolatedPanel orderFrontRegardless];
-    } else {
+    if (!model->options.noTray) {
         statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
         NSStatusBarButton* button = statusItem.button;
         button.image = [NSImage imageWithSystemSymbolName:@"gauge.medium" accessibilityDescription:@"QuotaGadget"];
@@ -240,12 +269,19 @@ void hideChild(NSPanel* p) {
         button.target = self;
         button.action = @selector(statusClick:);
         [button sendActionOn:NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp];
-        popover = [NSPopover new];
-        popover.behavior = NSPopoverBehaviorTransient;
-        popover.delegate = self;
-        popover.contentViewController = [NSViewController new];
-        popover.contentViewController.view = effect;
-        [self arrange];
+    }
+    [self arrange];
+    // Login Items launches the app with an Apple event instead of the --startup argument.
+    auto event = NSAppleEventManager.sharedAppleEventManager.currentAppleEvent;
+    const bool startup = model->options.startup || (event.eventID == kAEOpenApplication &&
+        [event paramDescriptorForKeyword:keyAEPropData].enumCodeValue == keyAELaunchedAsLogInItem);
+    if (!(startup && model->config.launchAtStartup && model->config.hidden && statusItem)) {
+        if (model->config.hidden && !startup) {
+            model->config.hidden = false;
+            model->saveConfigChecked();
+        }
+        [cardPanel orderFrontRegardless];
+        [cardPanel makeFirstResponder:card];
     }
     if (!fileExists(model->options.config) && !model->options.isolated) [self startJob:DiscoverResult{}];
     [self refresh:NO];
@@ -278,10 +314,22 @@ void hideChild(NSPanel* p) {
     [NSRunLoop.mainRunLoop addTimer:animation forMode:NSRunLoopCommonModes];
 }
 - (void)arrange {
-    if (!card || closing) return;
+    if (!cardPanel || closing) return;
     auto& state = model->view;
     const auto& config = model->config;
-    auto screen = statusItem.button.window.screen ?: card.window.screen ?: NSScreen.mainScreen;
+    const bool firstLayout = layout.height == 0;
+    auto primary = NSScreen.screens.firstObject;
+    auto screen = firstLayout ? primary : (cardPanel.screen ?: primary);
+    NSPoint topLeft = NSMakePoint(NSMinX(cardPanel.frame), NSMaxY(cardPanel.frame));
+    if (firstLayout && config.left && config.top) {
+        topLeft = NSMakePoint(*config.left, NSMaxY(primary.frame) - *config.top);
+        for (NSScreen* candidate in NSScreen.screens) {
+            if (NSMouseInRect(topLeft, candidate.frame, NO)) {
+                screen = candidate;
+                break;
+            }
+        }
+    }
     NSRect work = screen.visibleFrame;
     state.maxWidth = std::max(95., work.size.width - 32);
     state.maxHeight = std::max(94., work.size.height - 62);
@@ -290,22 +338,30 @@ void hideChild(NSPanel* p) {
         @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
     state.light = config.lightTheme([appearance isEqualToString:NSAppearanceNameAqua]);
     NSAppearance* appearanceForTheme = [NSAppearance appearanceNamed:state.light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
-    if (popover.appearance != appearanceForTheme) popover.appearance = appearanceForTheme;
+    if (cardPanel.appearance != appearanceForTheme) cardPanel.appearance = appearanceForTheme;
     layout = makeLayout(config, state);
-    if (popover) layout.glass = false;  // AppKit already draws the popover background.
+    layout.glass = false;
     state.scroll = layout.scroll;
-    const NSSize size = NSMakeSize(layout.width, layout.height);
-    if (!NSEqualSizes(size, card.frame.size)) {
-        popover.contentSize = size;
-        [isolatedPanel setContentSize:size];
-        [card setFrame:NSMakeRect(0, 0, size.width, size.height)];
+    if (firstLayout && (!config.left || !config.top))
+        topLeft = NSMakePoint(NSMaxX(work) - layout.width - 20, NSMaxY(work) - 20);
+    NSRect frame = NSMakeRect(topLeft.x, topLeft.y - layout.height, layout.width, layout.height);
+    if (!card->moved) {
+        frame.origin.x = std::clamp(frame.origin.x, NSMinX(work), std::max(NSMinX(work), NSMaxX(work) - layout.width));
+        frame.origin.y = std::clamp(frame.origin.y, NSMinY(work), std::max(NSMinY(work), NSMaxY(work) - layout.height));
+    }
+    const bool resized = !NSEqualSizes(frame.size, cardPanel.frame.size);
+    if (!NSEqualRects(frame, cardPanel.frame)) [cardPanel setFrame:frame display:YES];
+    if (resized || cardPanel.contentView.layer.cornerRadius != layout.cornerRadius) {
+        cardPanel.contentView.layer.cornerRadius = layout.cornerRadius;
+        [cardPanel invalidateShadow];
     }
     card.needsDisplay = YES;
     statusItem.button.toolTip = stringValue(formatTraySummary(config.rows, state.now));
     [self pointerChanged];
 }
 - (void)pointerChanged {
-    if (menuPanel.visible || !card.window.visible || (!popover.shown && !isolatedPanel.visible) || closing) {
+    if (menuPanel.visible || !cardPanel.visible || card->moved || closing) {
+        card.toolTip = nil;
         hideChild(barPanel);
         hideChild(tooltip);
         return;
@@ -322,7 +378,7 @@ void hideChild(NSPanel* p) {
     card.toolTip = tip.empty() ? nil : stringValue(tip);
     if (state.setPointer(hit, card->pressed)) {
         layout = makeLayout(config, state);
-        if (popover) layout.glass = false;
+        layout.glass = false;
         card.needsDisplay = YES;
     }
     const NSRect owner = [card.window convertRectToScreen:[card convertRect:card.bounds toView:nil]];
@@ -332,9 +388,11 @@ void hideChild(NSPanel* p) {
         const NSPoint p = [bar convertPoint:[barPanel convertPointFromScreen:mouse] fromView:nil];
         auto action = inBar ? toolbar.hit(p.x, p.y).action : Action::Surface;
         if (inBar) cursorAction = action;
-        toolbar = makeHoverBarLayout(state.light, true, config.compact, state.spin, action);
+        const bool below = NSMaxY(owner) + hoverBarHeight > NSMaxY(work);
+        toolbar = makeHoverBarLayout(state.light, below, config.compact, state.spin, action);
         NSRect r = NSMakeRect(std::clamp(NSMaxX(owner) - toolbar.width, NSMinX(work), NSMaxX(work) - toolbar.width),
-                              std::max(NSMinY(work), NSMinY(owner) - toolbar.height), toolbar.width, toolbar.height);
+                              below ? std::max(NSMinY(work), NSMinY(owner) - toolbar.height) : NSMaxY(owner),
+                              toolbar.width, toolbar.height);
         [barPanel setFrame:r display:YES];
         if (!barPanel.parentWindow) [card.window addChildWindow:barPanel ordered:NSWindowAbove];
         [barPanel orderFront:nil];
@@ -358,34 +416,40 @@ void hideChild(NSPanel* p) {
         tooltip.contentView.needsDisplay = YES;
     } else hideChild(tooltip);
 }
-- (void)showCard {
-    if (popover && !popover.shown) {
-        [self arrange];
-        [popover showRelativeToRect:statusItem.button.bounds ofView:statusItem.button preferredEdge:NSMinYEdge];
+- (void)setCardVisible:(BOOL)visible {
+    const bool hidden = !visible;
+    if (statusItem && model->config.hidden != hidden) {
+        model->config.hidden = hidden;
+        model->saveConfigChecked();
     }
-    [card.window makeFirstResponder:card];
-}
-- (void)closeCard {
-    [popover performClose:nil];
-    if (isolatedPanel) [NSApp terminate:nil];
-}
-- (void)popoverDidClose:(NSNotification*)notification {
-    (void)notification;
+    if (visible) {
+        [self arrange];
+        [cardPanel orderFrontRegardless];
+        [cardPanel makeFirstResponder:card];
+        return;
+    }
     model->view.reorder.clear();
+    if (card->moved) [cardPanel setFrameOrigin:card->originAtPress];
+    card->trackingPress = false;
+    card->moved = false;
+    bar->trackingPress = false;
     card->pressed = {};
+    bar->pressed = {};
+    card.toolTip = nil;
     model->view.setPointer({});
     model->view.manualUpdateFeedback = false;
     [self hideQuickMenu];
     hideChild(tooltip);
     hideChild(barPanel);
+    [cardPanel orderOut:nil];
+    if (!statusItem) [NSApp terminate:nil];
 }
 - (void)statusClick:(id)sender {
     (void)sender;
     NSEvent* event = NSApp.currentEvent;
     if (event.type == NSEventTypeRightMouseUp || (event.modifierFlags & NSEventModifierFlagControl)) {
         [self quickMenu:event inView:statusItem.button];
-    } else if (popover.shown) [self closeCard];
-    else [self showCard];
+    } else [self setCardVisible:!cardPanel.visible];
 }
 - (void)quickMenu:(NSEvent*)event inView:(NSView*)source {
     [self hideQuickMenu];
@@ -395,7 +459,7 @@ void hideChild(NSPanel* p) {
                                                        : [source.window convertPointToScreen:event.locationInWindow];
     hideChild(tooltip);
     hideChild(barPanel);
-    menuLayout = makeMacPopupMenuLayout(macQuickMenu(model->config.compact), model->view.light);
+    menuLayout = makeMacPopupMenuLayout(buildTrayContextMenu(cardPanel.visible, model->config.compact), model->view.light);
     menuLayout.glass = false;
     auto view = [[QuickMenuView alloc] initWithFrame:NSMakeRect(0, 0, menuLayout.width, menuLayout.height)];
     view->app = self;
@@ -408,14 +472,14 @@ void hideChild(NSPanel* p) {
     effect.layer.cornerRadius = menuLayout.cornerRadius;
     effect.layer.masksToBounds = YES;
     [effect addSubview:view];
-    menuPanel = panel(effect, YES, [QuickMenuPanel class]);
+    menuPanel = panel(effect, YES, [InteractivePanel class]);
     menuPanel.appearance = [NSAppearance appearanceNamed:menuLayout.light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
     menuPanel.level = NSPopUpMenuWindowLevel;
     menuPanel.acceptsMouseMovedEvents = YES;
     const CGFloat x = std::clamp(anchor.x, NSMinX(work), std::max(NSMinX(work), NSMaxX(work) - menuLayout.width));
     const CGFloat y = std::clamp(anchor.y - menuLayout.height, NSMinY(work), std::max(NSMinY(work), NSMaxY(work) - menuLayout.height));
     [menuPanel setFrameOrigin:NSMakePoint(x, y)];
-    if (popover.shown || isolatedPanel.visible) [card.window addChildWindow:menuPanel ordered:NSWindowAbove];
+    if (cardPanel.visible) [cardPanel addChildWindow:menuPanel ordered:NSWindowAbove];
     [menuPanel makeKeyAndOrderFront:nil];
     [menuPanel makeFirstResponder:view];
     const auto clicks = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
@@ -446,7 +510,7 @@ void hideChild(NSPanel* p) {
     case Action::Done:
         model->view.setFace(hit.action == Action::Settings ? Face::Settings : Face::Gadget);
         model->view.reorder.clear();
-        [self showCard];
+        if (!cardPanel.visible) [self setCardVisible:YES];
         break;
     case Action::Remove:
         model->removeAccountRow(hit.index);
@@ -458,6 +522,10 @@ void hideChild(NSPanel* p) {
         for (const auto& j : jobs)
             if (std::holds_alternative<AddAccountResult>(j->result)) j->cancel.requestStop();
         model->view.status = L"Cancelling sign-in…";
+        break;
+    case Action::AlwaysOnTop:
+        model->toggleSetting(model->config.alwaysOnTop);
+        cardPanel.level = model->config.alwaysOnTop ? NSFloatingWindowLevel : NSNormalWindowLevel;
         break;
     case Action::ToggleStartup:
         model->toggleStartup(setLaunchAtStartup, L"Check Login Items in System Settings.");
@@ -471,7 +539,8 @@ void hideChild(NSPanel* p) {
         model->toggleAutoUpdate();
         break;
     case Action::UpdateClis: [self updateClis:YES]; break;
-    case Action::Hide: [self closeCard]; return;
+    case Action::Hide: [self setCardVisible:NO]; return;
+    case Action::Show: [self setCardVisible:YES]; return;
     case Action::Quit: [NSApp terminate:nil]; return;
     default: return;
     }

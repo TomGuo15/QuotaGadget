@@ -1,6 +1,6 @@
 # QuotaGadget
 
-Native Windows desktop widget and macOS menu-bar app for live **Codex**, **Claude Code**, and **Antigravity** quota tracking.
+Persistent, draggable desktop widget for Windows and macOS that tracks live **Codex**, **Claude Code**, and **Antigravity** quotas.
 
 <table>
   <tr>
@@ -60,13 +60,14 @@ Re-run either command anytime to upgrade in place (verified against `SHA256SUMS.
 
 Existing local CLI and desktop logins are detected automatically on first launch. Add, remove, or reorder multiple accounts anytime in **Settings**.
 
-| Action | Windows (Desktop Widget) | macOS (Menu-Bar Popover) |
+| Action | Windows | macOS |
 | --- | --- | --- |
 | **Show / Hide** | Click system tray icon | Click menu-bar gauge |
 | **Normal ↔ Compact** | Double-click, click `⌃` / `⌄`, or right-click | Double-click, click `⌃` / `⌄`, or right-click |
 | **Inspect reset & tier** | Hover any account row or Compact ring | Hover any account row or Compact ring |
 | **Quick menu** | Right-click widget or tray icon | Right-click or `Ctrl`-click menu-bar icon or card |
-| **Move / Reorder** | Drag widget anywhere · Drag `⋮⋮` in **Settings** (`Esc` cancels) | Drag `⋮⋮` in **Settings** (`Esc` cancels) |
+| **Move / Reorder** | Drag widget anywhere · Drag `⋮⋮` in **Settings** (`Esc` cancels) | Drag widget anywhere · Drag `⋮⋮` in **Settings** (`Esc` cancels) |
+| **Keep above other windows** | Toggle **Always on top** in **Settings** | Toggle **Always on top** in **Settings** |
 
 Configuration, cached quotas, and isolated profiles are stored locally in `%APPDATA%\QuotaGadget\` on Windows and `~/Library/Application Support/QuotaGadget/` on macOS. Imported default logins and Keychain items stay strictly read-only.
 

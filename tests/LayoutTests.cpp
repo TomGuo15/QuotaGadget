@@ -179,12 +179,7 @@ void layoutTests() {
     require(layout.hit(27, first).index == 0 && layout.hit(27, second).index == 1 &&
                 second - first == ReorderState::pitch,
             "Settings exposes consecutive resting slots in config order");
-    require(layout.hit(253, 300).action != Action::Remove &&
-#ifdef __APPLE__
-                !hasAction(layout, Action::AlwaysOnTop) &&
-#else
-                hasAction(layout, Action::AlwaysOnTop) &&
-#endif
+    require(layout.hit(253, 300).action != Action::Remove && hasAction(layout, Action::AlwaysOnTop) &&
                 hasAction(layout, Action::ToggleStartup) && hasAction(layout, Action::ThemeAuto) &&
                 hasAction(layout, Action::ThemeDark) && hasAction(layout, Action::ThemeLight),
             "Settings prefers distinct control hit regions");
@@ -199,7 +194,11 @@ void layoutTests() {
     const Hit back = layout.hit(28, 24);
     require(back.action == Action::Done && back.tip == L"Back" && !hasAction(layout, Action::Hide), "Back header and quiet footer");
     const auto hasItem = [&](auto predicate) { return std::any_of(layout.items.begin(), layout.items.end(), predicate); };
-    require(hasItem([](const Item& i) { return i.radius == 10 && i.ink == Ink::Tonal && i.rect.x == 14 && i.rect.w == 258; }), "grouped preferences card");
+    require(hasItem([](const Item& i) { return i.radius == 10 && i.ink == Ink::Tonal && i.rect.x == 14 &&
+                                              i.rect.w == 258 && i.rect.h == 4 * 34; }), "four grouped preference rows");
+    require(hasItem([&](const Item& i) { return i.text == L"Always on top" &&
+            layout.hit(i.rect.x + 1, i.rect.y + i.rect.h / 2).action == Action::AlwaysOnTop; }),
+            "Always on top label toggles the setting");
     const Hit remove = layout.hit(250, first);
     view.setPointer(remove);
     layout = makeLayout(cfg, view);

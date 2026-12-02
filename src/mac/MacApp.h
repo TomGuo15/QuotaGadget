@@ -12,23 +12,21 @@ struct MacJob {
 };
 
 @class GadgetView;
-@interface MacApp : NSObject <NSApplicationDelegate, NSPopoverDelegate> {
+@interface MacApp : NSObject <NSApplicationDelegate> {
 @public
     std::optional<qg::AppModel> model;
     qg::Layout layout, toolbar, menuLayout;
     std::vector<std::shared_ptr<MacJob>> jobs;
     bool closing;
-    NSPopover *popover;
     NSStatusItem *statusItem;
     GadgetView *card, *bar;
-    NSPanel *barPanel, *tooltip, *isolatedPanel, *menuPanel;
+    NSPanel *cardPanel, *barPanel, *tooltip, *menuPanel;
     NSTimer *timer, *animation;
 }
 - (void)setNeedsThemeUpdate;
 - (void)arrange;
 - (void)animate;
-- (void)showCard;
-- (void)closeCard;
+- (void)setCardVisible:(BOOL)visible;
 - (void)activate:(qg::Hit)hit;
 - (void)quickMenu:(NSEvent *)event inView:(NSView *)source;
 - (void)hideQuickMenu;

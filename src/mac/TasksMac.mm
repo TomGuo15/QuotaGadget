@@ -15,10 +15,8 @@ using namespace qg;
     for (const auto& row : model->config.rows) [self fetch:row.account manual:manual];
 }
 - (void)add:(ProviderKind)provider {
-    if (auto task = model->prepareAddAccount(provider)) {
+    if (auto task = model->prepareAddAccount(provider))
         [self startJob:std::move(*task)];
-        popover.behavior = NSPopoverBehaviorApplicationDefined;
-    }
 }
 - (void)updateClis:(BOOL)manual {
     if (auto task = model->prepareCliUpdate(manual, nowEpochSeconds()))
@@ -30,10 +28,8 @@ using namespace qg;
         if (jobs.empty()) [NSApp replyToApplicationShouldTerminate:YES];
         return;
     }
-    if (auto* add = std::get_if<AddAccountResult>(&job->result)) {
+    if (auto* add = std::get_if<AddAccountResult>(&job->result))
         add->cancelled = job->cancel.token().stop_requested();
-        popover.behavior = NSPopoverBehaviorTransient;
-    }
     const auto effects = model->acceptWorkerResult(job->result, nowEpochSeconds());
     if (effects.relaunch) {
         const auto exe = wideToUtf8(joinPath(installedAppPath(), L"Contents/MacOS/QuotaGadget"));
@@ -47,8 +43,8 @@ using namespace qg;
             posix_spawnattr_destroy(&attr);
         }
         if (spawned) {
-            [popover close];
-            [NSStatusBar.systemStatusBar removeStatusItem:statusItem];
+            [cardPanel orderOut:nil];
+            if (statusItem) [NSStatusBar.systemStatusBar removeStatusItem:statusItem];
             [NSApp terminate:nil];
             return;
         }

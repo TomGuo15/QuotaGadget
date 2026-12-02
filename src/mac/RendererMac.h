@@ -10,7 +10,6 @@ void drawLayout(CGContextRef context, const Layout&);
 Layout makeMacTooltipLayout(std::wstring_view text, bool light, float maxWidth, float maxHeight);
 // AppKit screen coordinates, with the origin at the bottom left.
 CGPoint macTooltipOrigin(CGRect owner, CGRect visibleFrame, CGSize tooltip, bool compact);
-std::array<MenuItem, 5> macQuickMenu(bool compact);
 Layout makeMacPopupMenuLayout(std::span<const MenuItem> items, bool light, int active = -1);
 int renderMacPreviews(const char* directory);
 void testMacRenderer();

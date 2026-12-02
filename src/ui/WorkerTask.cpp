@@ -11,7 +11,7 @@ void executeTask(FetchResult& task, CancelToken stop) {
 }
 
 void executeTask(ConsumeResetTask& task, CancelToken stop) {
-    task.error = consumeCodexReset(task.account, task.home, stop);
+    task.error = consumeCodexReset(task.account, task.home, task.expectedAccountId, stop);
 }
 
 void executeTask(AddAccountResult& task, CancelToken stop) {

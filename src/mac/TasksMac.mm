@@ -7,7 +7,7 @@ using namespace qg;
 
 @implementation MacApp (Tasks)
 - (void)fetch:(const AccountSpec&)account manual:(BOOL)manual {
-    if (model->options.isolated || closing || model->resetting == account) return;
+    if (model->options.isolated || closing || model->view.resetting == account) return;
     for (const auto& job : jobs)
         if (mergeRefresh(job->result, account, manual)) return;
     [self startJob:FetchResult{account, model->home, static_cast<bool>(manual), false, {}}];

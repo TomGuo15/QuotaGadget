@@ -62,7 +62,7 @@ void invalidateAntigravityTier();
 } // namespace provider
 
 // An empty status means the worker should refresh this account immediately.
-std::string consumeCodexReset(const AccountSpec&, const std::wstring& home, CancelToken,
+std::string consumeCodexReset(const AccountSpec&, const std::wstring& home, std::string_view expectedAccountId, CancelToken,
                               decltype(&provider::findProviderCli) = provider::findProviderCli);
 SrwLock& providerGate(ProviderKind provider);
 

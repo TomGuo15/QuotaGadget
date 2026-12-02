@@ -305,7 +305,7 @@ void hideChild(NSPanel* p) {
     if (animation) return;
     animation = [NSTimer timerWithTimeInterval:1./30 repeats:YES block:^(NSTimer* t) {
         bool moving = self->model->view.reorder.advance(steadyMillis());
-        bool spinning = self->model->resetting || self->model->view.signingIn || self->model->view.updatingClis ||
+        bool spinning = self->model->view.resetting || self->model->view.signingIn || self->model->view.updatingClis ||
             std::ranges::any_of(self->jobs, [](const auto& job) {
                 return std::holds_alternative<FetchResult>(job->result);
             });
@@ -493,7 +493,7 @@ void hideChild(NSPanel* p) {
     hideChild(barPanel);
     const NSPoint point = [source convertPoint:event.locationInWindow fromView:nil];
     const auto* row = model->selectResetRow(source == card ? layout.hit(point.x, point.y) : Hit{});
-    const bool busy = model->resetting || [self fetchingRow:row];
+    const bool busy = model->view.resetting || [self fetchingRow:row];
     const auto items = fromStatusItem ? buildTrayContextMenu(cardPanel.visible, model->config.compact)
                                       : buildWidgetContextMenu(model->config.compact, row, busy);
     menuLayout = makeMacPopupMenuLayout(items, model->view.light);
@@ -542,7 +542,7 @@ void hideChild(NSPanel* p) {
     switch (hit.action) {
     case Action::UseReset: {
         const auto* row = model->selectedResetRow();
-        if (!row || !canUseSavedReset(*row) || model->resetting || [self fetchingRow:row]) {
+        if (!row || !canUseSavedReset(*row) || model->view.resetting || [self fetchingRow:row]) {
             [self hideQuickMenu];
             return;
         }

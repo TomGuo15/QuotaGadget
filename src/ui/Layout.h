@@ -49,6 +49,7 @@ struct View {
     std::wstring_view tooltip(Hit target) const;
     void setFace(Face next);
     ProviderKind signingInProvider = ProviderKind::Codex;
+    std::optional<AccountSpec> resetting;
     bool manualUpdateFeedback = false;
     std::wstring status;
     std::wstring cliUpdateStatus;

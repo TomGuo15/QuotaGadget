@@ -28,7 +28,7 @@ Layout buildPopupMenuLayout(std::span<const MenuItem> items, bool light, float s
             menu.add(Mark::Refresh, icon, Ink::Secondary);
             break;
         case Action::ToggleCompact:
-            menu.add(item.checked ? Mark::Expand : Mark::Collapse, icon, Ink::Secondary);
+            menu.add(item.checked || item.label == L"Expand" ? Mark::Expand : Mark::Collapse, icon, Ink::Secondary);
             break;
         case Action::Settings:
             menu.add(Mark::Gear, icon, Ink::Secondary);

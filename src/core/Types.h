@@ -34,6 +34,7 @@ struct AccountQuota {
     int savedResets = -1;
     std::vector<int64_t> resetExpiries;
     int64_t fetchedEpoch{};
+    std::string codexAccountId{}; // Live identity used to bind a confirmed reset. Never persisted.
 };
 
 struct AccountRow {

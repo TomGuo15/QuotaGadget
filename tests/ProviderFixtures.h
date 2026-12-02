@@ -22,12 +22,14 @@ inline void codexResetTests(const std::wstring& home, const AccountSpec& owned, 
     auto& quota = model.config.findAccount(owned)->quota;
     quota.windows.emplace_back("5h", 70, 0);
     quota.savedResets = 2;
+    quota.codexAccountId = "acct_fixture";
+    model.config.findAccount(local)->quota.codexAccountId = "acct_fixture_default";
     std::set<std::string> keys;
     const auto consume = [&](const AccountSpec& account, std::string_view reply, std::string_view status) {
         const auto calls = joinPath(account.profileDir, L"reset-calls");
         const auto before = fileExists(calls) ? readFileBytes(calls) : std::string{};
         writeFileAtomic(joinPath(account.profileDir, L"reset-reply"), reply);
-        WorkerResult work = ConsumeResetTask{account, home};
+        WorkerResult work = ConsumeResetTask{account, home, model.config.findAccount(account)->quota.codexAccountId};
         executeWorkerTask(work, {});
         check(std::get<ConsumeResetTask>(work).error == status, "Codex consume outcome status");
         const auto effects = model.acceptWorkerResult(work, 10);
@@ -39,7 +41,8 @@ inline void codexResetTests(const std::wstring& home, const AccountSpec& owned, 
                 WorkerResult fetch = FetchResult{effects.fetch.front(), home, effects.manual, false, {}};
                 executeWorkerTask(fetch, {}); // Synthetic auth omits the access token. Only the mock CLI can respond.
                 model.acceptWorkerResult(fetch, 11);
-                check(quota.error.empty() && quota.savedResets == 1 && quota.windows.at(0).usedPercent == 0,
+                check(quota.error.empty() && quota.codexAccountId == "acct_fixture" && quota.savedResets == 1 &&
+                          quota.windows.at(0).usedPercent == 0,
                       "refresh replaces the redeemed badge and restores the selected row to full quota");
             }
         } else {
@@ -68,16 +71,30 @@ inline void codexResetTests(const std::wstring& home, const AccountSpec& owned, 
     consume(owned, R"({"id":2,"error":{"code":-32601,"message":"fixture"}})", unconfirmed);
     consume(owned, R"({"id":2,"result":{"outcome":"unexpected"}})", unconfirmed);
 
-    check(consumeCodexReset(owned, home, {}, [](ProviderKind) { return std::wstring{}; }) ==
+    check(consumeCodexReset(owned, home, quota.codexAccountId, {}, [](ProviderKind) { return std::wstring{}; }) ==
               "Install codex CLI to use saved resets.", "missing Codex CLI guidance");
     const auto before = readFileBytes(joinPath(owned.profileDir, L"reset-calls"));
     CancelSource cancelled;
     cancelled.requestStop();
-    check(consumeCodexReset(owned, home, cancelled.token()) == "Reset cancelled" &&
-              consumeCodexReset({ProviderKind::Claude, owned.profileDir}, home, {}) == "Invalid profile" &&
-              consumeCodexReset({ProviderKind::Codex, home}, home, {}) == "Invalid profile" &&
+    check(consumeCodexReset(owned, home, quota.codexAccountId, cancelled.token()) == "Reset cancelled" &&
+              consumeCodexReset({ProviderKind::Claude, owned.profileDir}, home, quota.codexAccountId, {}) == "Invalid profile" &&
+              consumeCodexReset({ProviderKind::Codex, home}, home, quota.codexAccountId, {}) == "Invalid profile" &&
               readFileBytes(joinPath(owned.profileDir, L"reset-calls")) == before,
           "cancelled and invalid requests never reach the CLI");
+    constexpr auto changed = "Account changed. Refresh quota before using a reset.";
+    check(consumeCodexReset(owned, home, "", {}) == changed, "cached quotas without a live account ID cannot redeem");
+    // The mock replaces A with B after reading initialize, before it replies. The profile path stays identical.
+    const auto swapped = R"({"tokens":{"account_id":"acct_fixture_switched"}})";
+    writeFileAtomic(joinPath(owned.profileDir, L"swap-on-initialize"), swapped);
+    WorkerResult pending = ConsumeResetTask{owned, home, quota.codexAccountId};
+    executeWorkerTask(pending, {});
+    check(std::get<ConsumeResetTask>(pending).error == changed && model.acceptWorkerResult(pending, 12).fetch.empty() &&
+              readFileBytes(joinPath(owned.profileDir, L"auth.json")) == swapped &&
+              consumeCodexReset(owned, home, quota.codexAccountId, {}) == changed &&
+              readFileBytes(joinPath(owned.profileDir, L"reset-calls")) == before,
+          "account swap during initialize or before spawn sends no consume and schedules no refresh");
+    check(readFileBytes(model.cache).find("acct_fixture") == std::string::npos,
+          "account IDs stay out of the quota cache");
     check(readFileBytes(defaultAuth) == R"({"tokens":{"account_id":"acct_fixture_default"}})",
           "default profile fixture credentials preserved");
 }

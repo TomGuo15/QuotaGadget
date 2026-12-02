@@ -22,22 +22,29 @@ void providerLoginTests() {
     writeFileAtomic(
         fake, "@echo off\r\nif /i \"%CD%\" neq \"%CODEX_HOME%\" exit /b 1\r\n"
               "if defined OPENAI_API_KEY exit /b 1\r\nif defined CODEX_API_KEY exit /b 1\r\n"
-              "if \"%*\" neq \"app-server --listen stdio://\" exit /b 2\r\n"
+              "set \"QG_FIXTURE_FILE_STORE=\"\r\n"
+              "if \"%*\"==\"-c cli_auth_credentials_store=file app-server --listen stdio://\" set \"QG_FIXTURE_FILE_STORE=1\"\r\n"
+              "if not defined QG_FIXTURE_FILE_STORE if \"%*\" neq \"app-server --listen stdio://\" exit /b 2\r\n"
               "\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive "
               "-ExecutionPolicy Bypass -File \"%~dp0rpc-fixture.ps1\"\r\n");
     writeFileAtomic(t.dir / L"bin/rpc-fixture.ps1",
                     R"ps($ErrorActionPreference = 'Stop'
 $hello = [Console]::ReadLine() | ConvertFrom-Json
 if ($hello.id -ne 1 -or $hello.method -ne 'initialize') { exit 3 }
+if ([IO.File]::Exists('swap-on-initialize')) {
+    [IO.File]::WriteAllText('auth.json', [IO.File]::ReadAllText('swap-on-initialize'))
+}
 [Console]::WriteLine('{"id":1,"result":{}}')
 $ready = [Console]::ReadLine() | ConvertFrom-Json
 $line = [Console]::ReadLine()
 $request = $line | ConvertFrom-Json
 if ($ready.method -ne 'initialized' -or $request.id -ne 2) { exit 4 }
 if ($request.method -eq 'account/rateLimitResetCredit/consume') {
+    if ($env:QG_FIXTURE_FILE_STORE -ne '1') { exit 6 }
     [IO.File]::AppendAllText('reset-calls', $line + [Environment]::NewLine)
     [Console]::WriteLine([IO.File]::ReadAllText('reset-reply'))
 } elseif ($request.method -eq 'account/rateLimits/read') {
+    if ($env:QG_FIXTURE_FILE_STORE) { exit 6 }
     if ([IO.File]::Exists('reset-calls')) {
         [Console]::WriteLine('{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300}},"rateLimitResetCredits":{"availableCount":1},"accountId":"acct_fixture"}}')
     } else {

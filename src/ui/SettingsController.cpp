@@ -11,7 +11,7 @@ void GadgetWindow::activate(const Hit& button) {
     switch (button.action) {
     case Action::UseReset: {
         const auto* row = model.selectedResetRow();
-        if (row && canUseSavedReset(*row) && !model.resetting && !jobs.mergeRefresh(row->account, false))
+        if (row && canUseSavedReset(*row) && !model.view.resetting && !jobs.mergeRefresh(row->account, false))
             menu.replace(buildResetConfirmation(*row));
         else menu.hide();
         return;
@@ -23,7 +23,7 @@ void GadgetWindow::activate(const Hit& button) {
                 jobs.start(hwnd, std::move(*task));
                 SetTimer(hwnd, spinTimer, 33, nullptr);
             } catch (...) {
-                model.resetting.reset();
+                model.view.resetting.reset();
                 throw;
             }
         }

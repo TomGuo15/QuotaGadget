@@ -375,7 +375,7 @@ void checkResetMenu() {
                 })) throw std::runtime_error("Use Reset must confirm the selected account inside the same panel");
             dismiss(menu);
             const auto& status = app->model->view.status;
-            if (app->menuPanel.visible || !app->jobs.empty() || app->model->resetting ||
+            if (app->menuPanel.visible || !app->jobs.empty() || app->model->view.resetting ||
                 (confirm ? status != L"Saved resets are unavailable in isolated mode." : !status.empty()))
                 throw std::runtime_error("only Confirm may reach the isolated reset guard");
             app->model->view.status.clear();

@@ -172,6 +172,7 @@ void resetMenuFixture(const std::wstring& home, const AccountSpec& account) {
         target.quota.windows = {{"5h", 0, 0}, {"Week", 12, 0}};
         target.quota.savedResets = 2;
         target.quota.email = "second@example.test";
+        target.quota.codexAccountId = "acct_fixture";
         card.model.config.compact = compact;
         card.layout = makeLayout(card.model.config, card.model.view);
         const auto rowPoint = compact ? MAKELPARAM(card.pixels(94), card.pixels(20))
@@ -209,7 +210,7 @@ void resetMenuFixture(const std::wstring& home, const AccountSpec& account) {
             else MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_POSTMESSAGE);
         }
         const auto after = readFileBytes(calls);
-        require(!menu.visible() && card.jobs.empty() && !card.model.resetting && target.quota.savedResets == 1 &&
+        require(!menu.visible() && card.jobs.empty() && !card.model.view.resetting && target.quota.savedResets == 1 &&
                 target.quota.windows.size() == 1 && target.quota.windows.front().usedPercent == 0 &&
                 after.starts_with(before) && Json::parse(std::string_view(after).substr(before.size()))["method"].stringView() ==
                     "account/rateLimitResetCredit/consume", "Confirm consumes once and refreshes the selected fixture account");

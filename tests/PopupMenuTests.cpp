@@ -73,6 +73,13 @@ void popupMouseActions() {
 
     AccountRow account{{ProviderKind::Codex, L"acct_fixture"}, {}};
     account.quota.savedResets = 2;
+    for (bool compact : {false, true}) {
+        const auto items = buildWidgetContextMenu(compact, &account);
+        require(items.size() == 8 && items[2].action == Action::Hide &&
+                items[3].label == (compact ? L"Expand" : L"Compact") && items[4].action == Action::Refresh &&
+                items[5].action == Action::Settings && items[6].label.empty() && items[7].action == Action::Quit,
+                "contextual saved-reset menu preserves the widget commands and names the next layout");
+    }
     const auto checkDisabled = [&] {
         menu.items = buildWidgetContextMenu(false, &account);
         menu.layout = makePopupMenuLayout(menu.surface, menu.items, false, menu.dpi);

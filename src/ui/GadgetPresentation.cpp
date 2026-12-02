@@ -103,7 +103,7 @@ void GadgetWindow::widgetMenu(POINT point) {
     POINT client = point;
     ScreenToClient(hwnd, &client);
     const auto* row = model.selectResetRow(layout.hit(dips(client.x), dips(client.y)));
-    const bool busy = model.resetting || (row && jobs.mergeRefresh(row->account, false));
+    const bool busy = model.view.resetting || (row && jobs.mergeRefresh(row->account, false));
     menu.show(hwnd, point, false, model.view.light, buildWidgetContextMenu(model.config.compact, row, busy));
 }
 

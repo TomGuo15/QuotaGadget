@@ -96,6 +96,12 @@ void testExecutables(const std::wstring& root, const std::wstring& bin) {
     const auto npm = joinPath(bin, L"npm");
     const auto package = joinPath(root, L"lib/node_modules/@openai/codex/bin/codex.js");
     script(package, R"sh(
+file_store=0
+if [ "$1" = '-c' ]; then
+    [ "$2" = 'cli_auth_credentials_store=file' ]
+    file_store=1
+    shift 2
+fi
 case "$1" in
     --version)
         if [ -e updated ]; then echo 'codex-cli 1.1.0'; else echo 'codex-cli 1.0.0'; fi ;;
@@ -104,16 +110,19 @@ case "$1" in
         [ -z "${OPENAI_API_KEY-}" ] && [ -z "${CODEX_API_KEY-}" ] || exit 1
         IFS= read -r hello
         case "$hello" in *initialize*) ;; *) exit 1 ;; esac
+        if [ -e swap-on-initialize ]; then /bin/cat swap-on-initialize > auth.json; fi
         echo '{"id":1,"result":{}}'
         IFS= read -r ready
         IFS= read -r request
         [ "$ready" = '{"method":"initialized"}' ]
         case "$request" in
             *account/rateLimitResetCredit/consume*)
+                [ "$file_store" = 1 ]
                 printf '%s\n' "$request" >> reset-calls
                 /bin/cat reset-reply
                 printf '\n' ;;
             *account/rateLimits/read*)
+                [ "$file_store" = 0 ]
                 if [ -f reset-calls ]; then
                     echo '{"id":2,"result":{"accountId":"acct_fixture","rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300}},"rateLimitResetCredits":{"availableCount":1}}}'
                 else

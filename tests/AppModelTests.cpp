@@ -1,4 +1,5 @@
 #include "ui/AppModel.h"
+#include <algorithm>
 #include <stdexcept>
 
 namespace qg::test {
@@ -67,6 +68,7 @@ void savedResetSelection() {
     auto& quota = rows.back().quota;
     quota.savedResets = 2;
     quota.email = "fixture@example.test";
+    quota.codexAccountId = "acct_before";
     quota.windows.emplace_back("5h", 20, 0);
     const Hit hit{Action::Detail, 1, {}};
     check(!model.selectResetRow({Action::Detail, 0, {}}) && !model.selectResetRow({}),
@@ -74,6 +76,9 @@ void savedResetSelection() {
     model.selectResetRow(hit);
     quota.email = "changed@example.test";
     check(!model.prepareReset(false), "profile identity changed since the menu opened");
+    model.selectResetRow(hit);
+    quota.codexAccountId = "acct_after";
+    check(!model.prepareReset(false), "a workspace switch with the same email invalidates confirmation");
     model.selectResetRow(hit);
     quota.windows[0].usedPercent = 0;
     check(!model.prepareReset(false), "confirm checks quota again after opening the menu");
@@ -83,13 +88,22 @@ void savedResetSelection() {
     model.selectResetRow(hit);
     std::swap(rows[0], rows[1]);
     auto task = model.prepareReset(false);
-    check(task && task->account == f.owned && model.resetting == f.owned && !model.prepareReset(false),
+    check(task && task->account == f.owned && task->expectedAccountId == "acct_after" &&
+          model.view.resetting == f.owned && !model.prepareReset(false),
           "reordered row still targets the selected profile and duplicate confirm is ignored");
+    model.view.spin = 36;
+    for (bool compact : {false, true}) {
+        model.config.compact = compact;
+        const auto layout = makeLayout(model.config, model.view);
+        check(std::count_if(layout.items.begin(), layout.items.end(), [](const Item& item) {
+                  return item.mark == Mark::Refresh && item.angle == 36 && item.ink == Ink::Accent;
+              }) == 1, "only the selected account displays the reset spinner");
+    }
     model.selectResetRow({Action::Detail, 0, {}});
     check(!model.prepareReset(false), "another menu cannot dispatch while a reset is pending");
     WorkerResult result = std::move(*task);
     std::get<ConsumeResetTask>(result).error = "No saved resets available.";
-    check(model.acceptWorkerResult(result, 123).fetch.empty() && !model.resetting &&
+    check(model.acceptWorkerResult(result, 123).fetch.empty() && !model.view.resetting &&
           model.view.status == L"No saved resets available.", "a failed reset clears busy state and shows its status");
     model.selectResetRow({Action::Detail, 0, {}});
     rows.erase(rows.begin());

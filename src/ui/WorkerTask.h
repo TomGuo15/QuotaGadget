@@ -26,6 +26,7 @@ struct AddAccountResult {
 struct ConsumeResetTask {
     AccountSpec account;
     std::wstring home;
+    std::string expectedAccountId;
     std::string error = "Could not use saved reset.";
 };
 

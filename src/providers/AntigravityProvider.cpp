@@ -234,8 +234,8 @@ std::optional<std::string> authRequest(const Json& result, const std::wstring&) 
     return R"({"jsonrpc":"2.0","id":2,"method":"authenticate","params":{"methodId":"oauth-personal"}})";
 }
 
-constexpr RpcHandshake tierHandshake{acpHello, sessionRequest};
-constexpr RpcHandshake authHandshake{acpHello, authRequest};
+const RpcHandshake tierHandshake{acpHello, sessionRequest};
+const RpcHandshake authHandshake{acpHello, authRequest};
 
 #ifdef __APPLE__
 constexpr auto acpArgs = L"acp --log-file /dev/null";

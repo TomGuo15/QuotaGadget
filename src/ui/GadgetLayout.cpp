@@ -103,8 +103,7 @@ struct GadgetBuilder : Builder {
         text({107, y, 38, 19}, formatCountdown(w.resetEpoch, v.now), 11, Ink::SecondaryText, false, Align::Right)
             .mono = true;
     }
-    void gaugeIcon(ProviderKind provider, GaugeWindows windows, Rect gauge, float stroke, float icon,
-                   int savedResets) {
+    void gaugeIcon(const AccountRow& row, GaugeWindows windows, Rect gauge, float stroke, float icon) {
         auto arc = [&](const QuotaWindow& w, float start, float sweep) {
             auto& item = add(Mark::Arc, gauge);
             item.radius = (gauge.w - stroke) / 2;
@@ -122,8 +121,10 @@ struct GadgetBuilder : Builder {
             arc(*single, -212, 244);
         }
         const float inset = (gauge.w - icon) / 2;
-        add(providerMark(provider), {gauge.x + inset, gauge.y + inset, icon, icon});
-        if (savedResets > 0) resetBadge(gauge, savedResets);
+        const Rect center{gauge.x + inset, gauge.y + inset, icon, icon};
+        if (v.resetting == row.account) add(Mark::Refresh, center, Ink::Accent).angle = v.spin;
+        else add(providerMark(row.account.provider), center);
+        if (row.quota.savedResets > 0) resetBadge(gauge, row.quota.savedResets);
     }
     void resetBadge(Rect gauge, int count) {
         struct Style {
@@ -164,7 +165,7 @@ struct GadgetBuilder : Builder {
             const bool hovered = static_cast<int>(i) == v.hoveredRow;
             const auto highlight = out.items.size();
             if (hovered) box({5, top - 4, out.width - 10, 0}, Ink::Tonal, 9);
-            gaugeIcon(row.account.provider, gaugeWindows(row, windows), {11, y, 38, 38}, 4, 16, row.quota.savedResets);
+            gaugeIcon(row, gaugeWindows(row, windows), {11, y, 38, 38}, 4, 16);
             if (windows.five && windows.week) {
                 radialValue(*windows.five, L"5h", y);
                 radialValue(*windows.week, L"Wk", y + 19);
@@ -231,7 +232,7 @@ struct GadgetBuilder : Builder {
             const auto& row = cfg.rows[i];
             const auto windows = gaugeWindows(row, primaryWindows(row));
             if (static_cast<int>(i) == v.hoveredRow) box({x - 3, 4, pitch - 2, 32}, Ink::Tonal, 14);
-            gaugeIcon(row.account.provider, windows, {x, 7, 26, 26}, 2.8f, 13, row.quota.savedResets);
+            gaugeIcon(row, windows, {x, 7, 26, 26}, 2.8f, 13);
             if (row.account.provider == ProviderKind::Antigravity && windows.top && windows.bottom) {
                 quotaPercent({x + 29, 6, 36, 14}, *windows.top, Align::Left, 10);
                 quotaPercent({x + 29, 20, 36, 14}, *windows.bottom, Align::Left, 10);
@@ -407,15 +408,16 @@ bool canUseSavedReset(const AccountRow& row) {
 }
 
 MenuItems buildWidgetContextMenu(bool compact, const AccountRow* row, bool busy) {
-    auto items = buildTrayContextMenu(true, compact);
-    if (row && row->account.provider == ProviderKind::Codex && row->quota.savedResets > 0) {
-        const bool enabled = !busy && canUseSavedReset(*row);
-        const auto count = std::to_wstring(row->quota.savedResets);
-        items.insert(items.begin(), {{enabled ? Action::UseReset : Action::Surface,
-                                     enabled ? L"↺  Use Reset (" + count + L")" : L"↺  At 100% (" + count + L" saved)"},
-                                    {Action::Surface, {}}});
-    }
-    return items;
+    if (!row || row->account.provider != ProviderKind::Codex || row->quota.savedResets <= 0)
+        return buildTrayContextMenu(true, compact);
+    const bool enabled = !busy && canUseSavedReset(*row);
+    const auto count = std::to_wstring(row->quota.savedResets);
+    return {{enabled ? Action::UseReset : Action::Surface,
+             enabled ? L"↺  Use Reset (" + count + L")" : L"↺  At 100% (" + count + L" saved)"},
+            {Action::Surface, {}}, {Action::Hide, L"Hide"},
+            {Action::ToggleCompact, compact ? L"Expand" : L"Compact"},
+            {Action::Refresh, L"Refresh"}, {Action::Settings, L"Settings"},
+            {Action::Surface, {}}, {Action::Quit, L"Quit", false, true}};
 }
 
 MenuItems buildResetConfirmation(const AccountRow& row) {

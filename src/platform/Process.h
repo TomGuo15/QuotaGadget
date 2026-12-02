@@ -3,6 +3,7 @@
 #include "Handles.h"
 #include "core/Types.h"
 #include "core/Json.h"
+#include <functional>
 #include <optional>
 
 namespace qg {
@@ -12,7 +13,7 @@ enum class ProcessMode { Usage, Login, Version, Update };
 
 struct RpcHandshake {
     std::string_view initial;
-    std::optional<std::string> (*next)(const Json& result, const std::wstring& cwd);
+    std::function<std::optional<std::string>(const Json& result, const std::wstring& cwd)> next;
 };
 
 std::optional<std::string> runHiddenProcess(const std::wstring& cli, ProcessMode mode, const std::wstring& cwd,

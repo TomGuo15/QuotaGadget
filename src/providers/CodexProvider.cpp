@@ -57,6 +57,7 @@ void provider::parseCodexUsage(AccountQuota& q, const Json& j) {
 }
 
 void provider::readCodexIdentity(const Json& auth, AccountQuota& q) {
+    q.codexAccountId = auth["tokens"]["account_id"].stringView();
     const auto c = claims(auth["tokens"]["id_token"].stringView());
     q.email = address(c["email"]);
     q.tier = normalizePlan(c["https://api.openai.com/auth"]["chatgpt_plan_type"].stringView());
@@ -65,13 +66,13 @@ void provider::readCodexIdentity(const Json& auth, AccountQuota& q) {
 namespace {
 using namespace provider;
 std::optional<std::string> codexRpc(const std::wstring& cli, const std::wstring& profile, CancelToken stop,
-                                    decltype(RpcHandshake::next) next) {
+                                    const wchar_t* arguments, decltype(RpcHandshake::next) next) {
     const RpcHandshake handshake{
         R"({"id":1,"method":"initialize","params":{"clientInfo":{"name":"quota-gadget","title":null,"version":"1.0"},"capabilities":null}})",
-        next};
+        std::move(next)};
     return runHiddenProcess(cli, ProcessMode::Usage, profile,
                             {{L"CODEX_HOME", profile}, {L"OPENAI_API_KEY", L""}, {L"CODEX_API_KEY", L""}},
-                            L"app-server --listen stdio://", stop, steadyMillis() + 20000, &handshake);
+                            arguments, stop, steadyMillis() + 20000, &handshake);
 }
 
 std::wstring codexHeaders(const Json& auth) {
@@ -100,7 +101,7 @@ std::optional<AccountQuota> provider::fetchCodexCli(const AccountSpec& account, 
     const auto expectedAccount = auth["tokens"]["account_id"].stringView();
     if (expectedAccount.empty()) return {};
 
-    const auto result = codexRpc(findProviderCli(ProviderKind::Codex), account.profileDir, stop,
+    const auto result = codexRpc(findProviderCli(ProviderKind::Codex), account.profileDir, stop, L"app-server --listen stdio://",
         [](const Json&, const std::wstring&) -> std::optional<std::string> {
             return "{\"method\":\"initialized\"}\n{\"id\":2,\"method\":\"account/rateLimits/read\"}";
         });
@@ -135,23 +136,38 @@ std::optional<AccountQuota> provider::fetchCodexCli(const AccountSpec& account, 
     return quota;
 }
 
-std::string consumeCodexReset(const AccountSpec& account, const std::wstring& home, CancelToken stop,
-                              decltype(&provider::findProviderCli) findCli) {
+std::string consumeCodexReset(const AccountSpec& account, const std::wstring& home, std::string_view expectedAccountId,
+                              CancelToken stop, decltype(&provider::findProviderCli) findCli) {
     constexpr auto unconfirmed = "Could not confirm reset. Refresh to check quota.";
+    constexpr auto changed = "Account changed. Refresh quota before using a reset.";
     try {
         if (account.provider != ProviderKind::Codex) return "Invalid profile";
         SrwLockGuard lock(providerGate(ProviderKind::Codex), stop);
         if (!lock || stop.stop_requested()) return "Reset cancelled";
         const auto auth = joinPath(account.profileDir, L"auth.json");
-        if ((!isDefaultProfile(account) && !ownedProfilePath(home, account.profileDir)) ||
-            !isSafeIsolatedPath(auth) || !fileExists(auth)) return "Invalid profile";
+        if (!isDefaultProfile(account) && !ownedProfilePath(home, account.profileDir)) return "Invalid profile";
+        const auto matchesAccount = [&] {
+            try {
+                return !expectedAccountId.empty() && isSafeIsolatedPath(auth) && fileExists(auth) &&
+                       provider::readJsonFile(auth)["tokens"]["account_id"].stringView() == expectedAccountId;
+            } catch (const std::exception&) {
+                return false;
+            }
+        };
+        if (!matchesAccount()) return changed;
         const auto cli = findCli(ProviderKind::Codex);
         if (cli.empty()) return "Install codex CLI to use saved resets.";
-        const auto result = codexRpc(cli, account.profileDir, stop,
-            [](const Json&, const std::wstring&) -> std::optional<std::string> {
+        bool accountChanged = false;
+        const auto result = codexRpc(cli, account.profileDir, stop, L"-c cli_auth_credentials_store=file app-server --listen stdio://",
+            [&](const Json&, const std::wstring&) -> std::optional<std::string> {
+                if (!matchesAccount()) {
+                    accountChanged = true;
+                    return {};
+                }
                 return "{\"method\":\"initialized\"}\n{\"id\":2,\"method\":\"account/rateLimitResetCredit/consume\","
                        "\"params\":{\"idempotencyKey\":\"" + wideToUtf8(randomUuid()) + "\"}}";
             });
+        if (accountChanged) return changed;
         if (result) {
             const auto reply = Json::parse(*result);
             const auto outcome = reply["outcome"].stringView();

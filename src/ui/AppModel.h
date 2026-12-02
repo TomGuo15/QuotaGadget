@@ -35,7 +35,6 @@ struct AppModel {
     const AccountRow* selectResetRow(Hit);
     const AccountRow* selectedResetRow();
     std::optional<ConsumeResetTask> prepareReset(bool fetching);
-    std::optional<AccountSpec> resetting;
 
     bool toggleSetting(bool&);
     bool toggleAutoUpdate();
@@ -45,6 +44,7 @@ struct AppModel {
 private:
     std::optional<AccountSpec> resetTarget;
     std::string resetEmail;
+    std::string resetAccountId;
     WorkerEffects accept(ConsumeResetTask&, int64_t);
     WorkerEffects accept(FetchResult&, int64_t now);
     WorkerEffects accept(AddAccountResult&, int64_t);

@@ -232,14 +232,20 @@ void cliUpdateCommandTests() {
 
 #endif
 namespace {
-std::string tag, origin, manifest, payload;
+std::string tag, origin, manifest, payload, finalUrl;
 bool draft, prerelease, includeManifest;
-unsigned long manifestStatus, binaryStatus;
-int downloads;
+unsigned long apiStatus, pageStatus, manifestStatus, binaryStatus;
+int pageChecks, downloads;
 RawHttpReply releaseFixture(std::wstring_view url, const std::wstring& headers, size_t cap, CancelToken, int, int64_t) {
     const auto name = std::string(appUpdate::assetName);
-    if (url.ends_with(L"/latest")) {
-        require(headers == L"Accept: application/vnd.github+json", "release API headers");
+    if (url == L"https://github.com/TomGuo15/QuotaGadget/releases/latest") {
+        require(headers.empty() && cap == 0, "resolve the latest release with a headers-only request");
+        ++pageChecks;
+        return {pageStatus, {}, finalUrl};
+    }
+    if (url == L"https://api.github.com/repos/TomGuo15/QuotaGadget/releases/latest") {
+        require(headers == L"Accept: application/vnd.github+json" && cap == 262144, "release API request");
+        if (apiStatus != 200) return {apiStatus, {}};
         auto release = Json::object(), assets = Json::array();
         release.setString("tag_name", tag);
         release.setFlag("draft", draft);
@@ -255,11 +261,11 @@ RawHttpReply releaseFixture(std::wstring_view url, const std::wstring& headers, 
         return {200, release.dump()};
     }
     ++downloads;
-    if (url.ends_with(L"/SHA256SUMS.txt")) {
+    if (url == utf8ToWide(origin + tag + "/SHA256SUMS.txt")) {
         require(cap == 65536, "manifest download cap");
         return {manifestStatus, manifest};
     }
-    require(url.ends_with(utf8ToWide(name)) && cap == 16 * 1024 * 1024, "asset download cap");
+    require(url == utf8ToWide(origin + tag + "/" + name) && cap == 16 * 1024 * 1024, "exact asset URL and cap");
     return {binaryStatus, payload};
 }
 
@@ -363,13 +369,35 @@ void appUpdateTests() {
     fixture.write(original, "old");
 #endif
     const auto run = [&] {
-        downloads = 0;
+        pageChecks = downloads = 0;
         return appUpdate::run({}, target.wstring(), releaseFixture);
     };
     draft = prerelease = false;
     includeManifest = true;
-    manifestStatus = binaryStatus = 200;
+    apiStatus = pageStatus = manifestStatus = binaryStatus = 200;
     origin = "https://github.com/TomGuo15/QuotaGadget/releases/download/";
+    constexpr auto tagPage = "https://github.com/TomGuo15/QuotaGadget/releases/tag/";
+    apiStatus = 503;
+    require(run() == Result::Failed && !pageChecks && !downloads, "only API rate limits trigger fallback");
+    for (auto status : {403UL, 429UL}) {
+        apiStatus = status;
+        finalUrl = tagPage + std::string("v") + std::string(appVersion);
+        require(run() == Result::Current && pageChecks == 1 && !downloads, "rate-limited check resolves current version");
+    }
+    for (const char* url : {"https://other.example/TomGuo15/QuotaGadget/releases/tag/v2.0.0",
+                            "https://github.com/other/QuotaGadget/releases/tag/v2.0.0",
+                            "http://github.com/TomGuo15/QuotaGadget/releases/tag/v2.0.0"}) {
+        finalUrl = url;
+        require(run() == Result::Failed && !downloads, "reject a redirected tag outside the expected release origin/path");
+    }
+    for (const char* suffix : {"", "2.0.0", "v02.0.0", "v2.0.0/other", "v2.0.0?x", "v2.0.0#x", "v2.0.0-rc.1", "v2.0.0+meta"}) {
+        finalUrl = tagPage + std::string(suffix);
+        require(run() == Result::Failed && !downloads, "only a single stable vX.Y.Z tag can select an asset");
+    }
+    finalUrl = tagPage + std::string("v2.0.0");
+    pageStatus = 404;
+    require(run() == Result::Failed && !downloads, "failed release page cannot select assets");
+    apiStatus = pageStatus = 200;
     for (const auto& version : {std::string("v1.1.1"), "v" + std::string(appVersion)}) {
         tag = version;
         require(run() == Result::Current && !downloads, "no downgrade or same-version asset download");
@@ -410,9 +438,11 @@ void appUpdateTests() {
     require(run() == Result::Failed && downloads == 2 && originalOnly(),
             "tampered checksum is rejected, preserves the original and leaves no stage");
     manifest.front() = 'A';
+    apiStatus = 403;
+    tag = "v2.0.0";
     payload.back() = 'Y';
-    require(run() == Result::Failed && downloads == 2 && originalOnly(),
-            "corrupted binary is rejected, preserves the original and leaves no stage");
+    require(run() == Result::Failed && pageChecks == 1 && downloads == 2 && originalOnly(),
+            "fallback rejects a corrupted binary, preserves the original and leaves no stage");
     payload.back() = 'X';
     unsigned char digest[32];
     require(sha256(payload, digest) && digest[0] == 0xa1 && digest[31] == 0x4b, "platform SHA-256");
@@ -422,7 +452,8 @@ void appUpdateTests() {
     require(locked && run() == Result::Failed && !fs::exists(old) && !fs::exists(staged) &&
             readFileBytes(target.wstring()) == "old", "a locked target prevents a swap without leaving staging files");
     locked.close();
-    require(run() == Result::Installed && readFileBytes(target.wstring()) == payload && !fs::exists(staged) &&
+    apiStatus = 429;
+    require(run() == Result::Installed && pageChecks == 1 && readFileBytes(target.wstring()) == payload && !fs::exists(staged) &&
             readFileBytes(old) == "old", "verified fixture installed and original retained");
 #else
     macUpdateImages(fixture, target);

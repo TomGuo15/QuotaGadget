@@ -53,8 +53,8 @@ struct WidgetFixture {
         removeTemporaryTree(app->model->home);
     }
 };
-NSEvent* mouse(NSView* view, NSPoint point, NSEventType type, NSInteger count = 1) {
-    return [NSEvent mouseEventWithType:type location:[view convertPoint:point toView:nil] modifierFlags:0
+NSEvent* mouse(NSView* view, NSPoint point, NSEventType type, NSInteger count = 1, NSEventModifierFlags modifiers = 0) {
+    return [NSEvent mouseEventWithType:type location:[view convertPoint:point toView:nil] modifierFlags:modifiers
               timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:view.window.windowNumber
               context:nil eventNumber:1 clickCount:count pressure:1];
 }
@@ -321,6 +321,71 @@ void checkWidgetStartup() {
             throw std::runtime_error("startup must restore the panel level and keep the widget on screen");
     }
 }
+
+void checkResetMenu() {
+    WidgetFixture fixture(true);
+    fixture.launch();
+    auto app = fixture.app;
+    auto& rows = app->model->config.rows;
+    rows = {{{ProviderKind::Codex, L"acct_other"}, {}}, {{ProviderKind::Codex, L"acct_fixture"}, {}}};
+    auto& target = rows.back();
+    target.quota.savedResets = 2;
+    target.quota.email = "second@example.test";
+    auto card = (NSView*)app->card;
+    for (bool compact : {false, true}) {
+        app->model->config.compact = compact;
+        const auto open = [&] {
+            [app arrange];
+            const NSPoint point = compact ? NSMakePoint(94, 20) : NSMakePoint(25, 71);
+            if (compact)
+                [card mouseDown:mouse(card, point, NSEventTypeLeftMouseDown, 1, NSEventModifierFlagControl)];
+            else
+                [card rightMouseDown:mouse(card, point, NSEventTypeRightMouseDown)];
+            if (!app->menuPanel.visible || app->model->selectedResetRow() != &target)
+                throw std::runtime_error("right-click and Control-click must target the second Codex row");
+            return app->menuPanel.contentView.subviews.lastObject;
+        };
+        const auto checkDisabled = [&] {
+            auto menu = open();
+            const auto& layout = app->menuLayout;
+            if (layout.hit(20, 20).index != -1 || std::none_of(layout.items.begin(), layout.items.end(), [](const Item& i) {
+                    return i.text == L"↺  At 100% (2 saved)" && i.ink == Ink::SecondaryText;
+                })) throw std::runtime_error("empty, full and failed rows must show a disabled saved reset");
+            click(menu, NSMakePoint(20, 20));
+            if (!app->menuPanel.visible || !app->jobs.empty())
+                throw std::runtime_error("clicking a disabled saved reset must leave the menu open");
+            escape(menu);
+        };
+        target.quota.windows.clear();
+        checkDisabled();
+        target.quota.windows = {{"5h", 0, 0}, {"Week", 0, 0}};
+        checkDisabled();
+        target.quota.windows.back().usedPercent = 12;
+        target.quota.error = "Fixture unavailable";
+        checkDisabled();
+        target.quota.error.clear();
+        const auto checkDismissal = [&](auto dismiss, bool confirm = false) {
+            auto menu = open();
+            const auto panel = app->menuPanel;
+            click(menu, actionPoint(app->menuLayout, Action::UseReset));
+            if (app->menuPanel != panel || !panel.visible || panel.contentView.subviews.lastObject != menu ||
+                app->menuLayout.glass || !app->jobs.empty() ||
+                std::none_of(app->menuLayout.items.begin(), app->menuLayout.items.end(), [](const Item& i) {
+                    return i.text == L"Codex · second@example.test";
+                })) throw std::runtime_error("Use Reset must confirm the selected account inside the same panel");
+            dismiss(menu);
+            const auto& status = app->model->view.status;
+            if (app->menuPanel.visible || !app->jobs.empty() || app->model->resetting ||
+                (confirm ? status != L"Saved resets are unavailable in isolated mode." : !status.empty()))
+                throw std::runtime_error("only Confirm may reach the isolated reset guard");
+            app->model->view.status.clear();
+        };
+        checkDismissal([&](NSView* menu) { click(menu, actionPoint(app->menuLayout, Action::CancelReset)); });
+        checkDismissal(escape);
+        checkDismissal([&](NSView*) { [NSApp sendEvent:mouse(card, NSMakePoint(1, 1), NSEventTypeOtherMouseDown)]; });
+        checkDismissal([&](NSView* menu) { click(menu, actionPoint(app->menuLayout, Action::ConfirmReset)); }, true);
+    }
+}
 }
 void macPresentationTests() {
     testMacRenderer();
@@ -333,13 +398,13 @@ void macPresentationTests() {
             throw std::runtime_error("macOS Settings labels");
     for (bool compact : {false, true}) {
         const auto menu = buildTrayContextMenu(true, compact);
-        if (menu.size() != 6 || menu[3].label || menu[3].action != Action::Surface || menu[4].action != Action::Hide ||
+        if (menu.size() != 6 || !menu[3].label.empty() || menu[3].action != Action::Surface || menu[4].action != Action::Hide ||
             menu[1].action != Action::ToggleCompact || menu[1].checked != compact ||
             menu.back().action != Action::Quit || !menu.back().destructive)
             throw std::runtime_error("quick menu entries or state");
         const std::wstring_view labels[]{L"Refresh", L"Compact", L"Settings", L"", L"Hide", L"Quit"};
         for (size_t i = 0; i < menu.size(); ++i)
-            if (i != 3 && (!menu[i].label || menu[i].label != labels[i])) throw std::runtime_error("quick menu label");
+            if (i != 3 && menu[i].label != labels[i]) throw std::runtime_error("quick menu label");
         const auto popup = makeMacPopupMenuLayout(menu, false, 0);
         for (auto mark : {Mark::Refresh, Mark::Gear, Mark::Close, compact ? Mark::Expand : Mark::Collapse})
             if (std::none_of(popup.items.begin(), popup.items.end(), [&](const Item& item) { return item.mark == mark; }))
@@ -366,6 +431,7 @@ void macPresentationTests() {
         throw std::runtime_error("Antigravity quota tooltip lines must not wrap");
     checkWidgetControls();
     checkWidgetStartup();
+    checkResetMenu();
 }
 }
 int main(int argc, char** argv) {

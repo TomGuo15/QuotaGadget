@@ -10,6 +10,10 @@ void executeTask(FetchResult& task, CancelToken stop) {
     task.quota = fetchQuota(task.account, task.home, task.manual, stop);
 }
 
+void executeTask(ConsumeResetTask& task, CancelToken stop) {
+    task.error = consumeCodexReset(task.account, task.home, stop);
+}
+
 void executeTask(AddAccountResult& task, CancelToken stop) {
     const auto kind = task.account.provider;
     if (kind != ProviderKind::Codex) {

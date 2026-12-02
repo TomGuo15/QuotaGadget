@@ -1,6 +1,5 @@
 #include "providers/CliUpdater.h"
-#include "providers/ProviderCommon.h"
-#include "ui/WorkerTask.h"
+#include "../../tests/ProviderFixtures.h"
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cstdlib>
@@ -101,14 +100,27 @@ case "$1" in
     --version)
         if [ -e updated ]; then echo 'codex-cli 1.1.0'; else echo 'codex-cli 1.0.0'; fi ;;
     app-server)
-        [ "$CODEX_HOME" = "$PWD" ]
+        [ "$*" = 'app-server --listen stdio://' ] && [ "$CODEX_HOME" = "$PWD" ] || exit 1
+        [ -z "${OPENAI_API_KEY-}" ] && [ -z "${CODEX_API_KEY-}" ] || exit 1
         IFS= read -r hello
         case "$hello" in *initialize*) ;; *) exit 1 ;; esac
         echo '{"id":1,"result":{}}'
         IFS= read -r ready
         IFS= read -r request
-        case "$request" in *account/rateLimits/read*) ;; *) exit 1 ;; esac
-        echo '{"id":2,"result":{"accountId":"fixture","rateLimits":{"primary":{"usedPercent":42,"windowDurationMins":300}}}}' ;;
+        [ "$ready" = '{"method":"initialized"}' ]
+        case "$request" in
+            *account/rateLimitResetCredit/consume*)
+                printf '%s\n' "$request" >> reset-calls
+                /bin/cat reset-reply
+                printf '\n' ;;
+            *account/rateLimits/read*)
+                if [ -f reset-calls ]; then
+                    echo '{"id":2,"result":{"accountId":"acct_fixture","rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300}},"rateLimitResetCredits":{"availableCount":1}}}'
+                else
+                    echo '{"id":2,"result":{"accountId":"acct_fixture","rateLimits":{"primary":{"usedPercent":42,"windowDurationMins":300}}}}'
+                fi ;;
+            *) exit 1 ;;
+        esac ;;
     *) exit 1 ;;
 esac
 )sh");
@@ -124,10 +136,11 @@ esac
     require(updated.status == cliUpdate::CliUpdateStatus::Upgraded && updated.before == "1.0.0" &&
                 updated.after == "1.1.0", "update a synthetic npm install within its own prefix");
     const AccountSpec account{ProviderKind::Codex, joinPath(root, L"profiles/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")};
-    writeFileAtomic(joinPath(account.profileDir, L"auth.json"), R"({"tokens":{"account_id":"fixture"}})");
+    writeFileAtomic(joinPath(account.profileDir, L"auth.json"), R"({"tokens":{"account_id":"acct_fixture"}})");
     const auto quota = provider::fetchCodexCli(account, root, {});
     require(quota && quota->windows.size() == 1 && quota->windows[0].usedPercent == 42,
             "isolated Codex app-server pipe handshake");
+    codexResetTests(root, account, codex);
     const auto installs = joinPath(root, L"Library/Application Support/Claude/claude-code");
     script(joinPath(installs, L"a/b/c/d/e/claude"), "exit 1\n");
     require(provider::findDesktopClaude().empty(), "ignore a Desktop installation below the depth limit");
@@ -246,7 +259,9 @@ void testLiveDaemon(const std::wstring& root) {
 void macProviderTests() {
     Temporary fixture;
     const auto bin = joinPath(fixture.root, L"bin");
-    Variable home("HOME", fixture.root), path("PATH", L":relative:" + bin + L"::" + bin + L":");
+    Variable home("HOME", fixture.root), path("PATH", L":relative:" + bin + L"::" + bin + L":"),
+        codexHome("CODEX_HOME", joinPath(fixture.root, L"unselected")), openAIKey("OPENAI_API_KEY", L"synthetic-key"),
+        codexKey("CODEX_API_KEY", L"synthetic-key");
     require(cliSearchPath().starts_with(bin + L":/opt/homebrew/bin:"), "skip empty, relative and duplicate PATH entries");
     testClaudeDesktop(fixture.root);
     testAntigravityDesktop(fixture.root);

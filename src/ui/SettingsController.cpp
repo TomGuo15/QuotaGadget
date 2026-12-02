@@ -9,6 +9,26 @@ void GadgetWindow::activate(const Hit& button) {
     const auto previousFace = view.face;
     const bool previousCompact = config.compact;
     switch (button.action) {
+    case Action::UseReset: {
+        const auto* row = model.selectedResetRow();
+        if (row && canUseSavedReset(*row) && !model.resetting && !jobs.mergeRefresh(row->account, false))
+            menu.replace(buildResetConfirmation(*row));
+        else menu.hide();
+        return;
+    }
+    case Action::ConfirmReset: {
+        const auto* row = model.selectedResetRow();
+        if (auto task = model.prepareReset(row && jobs.mergeRefresh(row->account, false))) {
+            try {
+                jobs.start(hwnd, std::move(*task));
+                SetTimer(hwnd, spinTimer, 33, nullptr);
+            } catch (...) {
+                model.resetting.reset();
+                throw;
+            }
+        }
+        return;
+    }
     case Action::Refresh:
         refresh(true);
         return;

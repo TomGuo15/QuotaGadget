@@ -61,6 +61,9 @@ std::string agyCommand(bool tier, CancelToken);
 void invalidateAntigravityTier();
 } // namespace provider
 
+// An empty status means the worker should refresh this account immediately.
+std::string consumeCodexReset(const AccountSpec&, const std::wstring& home, CancelToken,
+                              decltype(&provider::findProviderCli) = provider::findProviderCli);
 SrwLock& providerGate(ProviderKind provider);
 
 } // namespace qg

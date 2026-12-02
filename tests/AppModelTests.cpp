@@ -59,6 +59,43 @@ void mergeFetches() {
           "a late fetch cannot resurrect a removed row or request another fetch");
 }
 
+void savedResetSelection() {
+    Fixture f;
+    AppModel model(f.options);
+    auto& rows = model.config.rows;
+    rows = {{f.local, {}}, {f.owned, {}}};
+    auto& quota = rows.back().quota;
+    quota.savedResets = 2;
+    quota.email = "fixture@example.test";
+    quota.windows.emplace_back("5h", 20, 0);
+    const Hit hit{Action::Detail, 1, {}};
+    check(!model.selectResetRow({Action::Detail, 0, {}}) && !model.selectResetRow({}),
+          "only a Codex detail hit can select a reset target");
+    model.selectResetRow(hit);
+    quota.email = "changed@example.test";
+    check(!model.prepareReset(false), "profile identity changed since the menu opened");
+    model.selectResetRow(hit);
+    quota.windows[0].usedPercent = 0;
+    check(!model.prepareReset(false), "confirm checks quota again after opening the menu");
+    quota.windows[0].usedPercent = 20;
+    model.selectResetRow(hit);
+    check(!model.prepareReset(true), "an in-flight fetch prevents using an outdated quota");
+    model.selectResetRow(hit);
+    std::swap(rows[0], rows[1]);
+    auto task = model.prepareReset(false);
+    check(task && task->account == f.owned && model.resetting == f.owned && !model.prepareReset(false),
+          "reordered row still targets the selected profile and duplicate confirm is ignored");
+    model.selectResetRow({Action::Detail, 0, {}});
+    check(!model.prepareReset(false), "another menu cannot dispatch while a reset is pending");
+    WorkerResult result = std::move(*task);
+    std::get<ConsumeResetTask>(result).error = "No saved resets available.";
+    check(model.acceptWorkerResult(result, 123).fetch.empty() && !model.resetting &&
+          model.view.status == L"No saved resets available.", "a failed reset clears busy state and shows its status");
+    model.selectResetRow({Action::Detail, 0, {}});
+    rows.erase(rows.begin());
+    check(!model.prepareReset(false), "removed account cannot be reset");
+}
+
 void accountChanges() {
     Fixture f;
     AppModel model(f.options);
@@ -185,6 +222,7 @@ void signInAndCliUpdates() {
 } // namespace
 
 void appModelTests() {
+    savedResetSelection();
     mergeFetches();
     accountChanges();
     signInAndCliUpdates();

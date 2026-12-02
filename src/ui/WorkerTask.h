@@ -23,6 +23,12 @@ struct AddAccountResult {
     std::string error;
 };
 
+struct ConsumeResetTask {
+    AccountSpec account;
+    std::wstring home;
+    std::string error = "Could not use saved reset.";
+};
+
 struct DiscoverResult {
     std::vector<AccountSpec> found;
 };
@@ -36,7 +42,7 @@ struct CliUpdateTaskResult {
     cliUpdate::CliUpdateSummary summary;
 };
 
-using WorkerResult = std::variant<FetchResult, AddAccountResult, DiscoverResult, CliUpdateTaskResult>;
+using WorkerResult = std::variant<FetchResult, AddAccountResult, DiscoverResult, CliUpdateTaskResult, ConsumeResetTask>;
 
 void executeWorkerTask(WorkerResult&, CancelToken);
 bool mergeRefresh(WorkerResult&, const AccountSpec&, bool manual);

@@ -70,6 +70,26 @@ void popupMouseActions() {
     SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, row(119));
     SendMessageW(popup, WM_LBUTTONUP, 0, row(119));
     require(!menu.visible() && selection() == Action::Show, "tray context menu dispatches Show for a hidden owner");
+
+    AccountRow account{{ProviderKind::Codex, L"acct_fixture"}, {}};
+    account.quota.savedResets = 2;
+    const auto checkDisabled = [&] {
+        menu.items = buildWidgetContextMenu(false, &account);
+        menu.layout = makePopupMenuLayout(menu.surface, menu.items, false, menu.dpi);
+        menu.showing = true;
+        require(menu.items[0].label == L"↺  At 100% (2 saved)" && menu.layout.hit(20, 20).index < 0 &&
+                    stepMenuIndex(menu.items, -1, VK_HOME) == 2, "empty, full and failed rows skip reset in navigation");
+        SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, row(20));
+        SendMessageW(popup, WM_LBUTTONUP, 0, row(20));
+        require(menu.visible() && selection() == Action::Surface, "clicking a disabled reset leaves the menu open");
+        menu.hide();
+    };
+    checkDisabled();
+    account.quota.windows = {{"5h", 0, 0}, {"Week", 0, 0}};
+    checkDisabled();
+    account.quota.windows.back().usedPercent = 80;
+    account.quota.error = "Fixture unavailable";
+    checkDisabled();
 }
 
 void popupMenuLayout() {
@@ -90,7 +110,7 @@ void popupMenuLayout() {
                             visible[i].destructive == widget[i].destructive,
                         "tray and widget share action order, check and destructive styling");
             }
-            require(!widget[3].label && !tray[3].label && !visible[3].label, "all menus have a separator");
+            require(widget[3].label.empty() && tray[3].label.empty() && visible[3].label.empty(), "all menus have a separator");
             auto layout = makePopupMenuLayout(surface, widget, light, 192, 0);
             require(layout.light == light && layout.cornerRadius == 12 && layout.width >= 164 &&
                         layout.width <= 176 && layout.height == 169,
@@ -145,7 +165,8 @@ void popupMenuNavigation() {
     require(stepMenuIndex(items, 4, VK_HOME) == 0 && stepMenuIndex(items, 0, VK_END) == 5,
             "Home and End jump to first and last actions");
     auto gaps = items;
-    gaps.front().label = gaps.back().label = nullptr;
+    gaps.front().label.clear();
+    gaps.back().label.clear();
     require(stepMenuIndex(gaps, 4, VK_HOME) == 1 && stepMenuIndex(gaps, 1, VK_END) == 4,
             "Home and End ignore separators at either end");
 }

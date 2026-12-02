@@ -30,6 +30,7 @@ struct MacJob {
 - (void)activate:(qg::Hit)hit;
 - (void)quickMenu:(NSEvent *)event inView:(NSView *)source;
 - (void)hideQuickMenu;
+- (void)showResetStatus;
 - (void)pointerChanged;
 @end
 

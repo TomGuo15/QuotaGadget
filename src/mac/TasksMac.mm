@@ -7,7 +7,7 @@ using namespace qg;
 
 @implementation MacApp (Tasks)
 - (void)fetch:(const AccountSpec&)account manual:(BOOL)manual {
-    if (model->options.isolated || closing) return;
+    if (model->options.isolated || closing || model->resetting == account) return;
     for (const auto& job : jobs)
         if (mergeRefresh(job->result, account, manual)) return;
     [self startJob:FetchResult{account, model->home, static_cast<bool>(manual), false, {}}];
@@ -53,6 +53,7 @@ using namespace qg;
     }
     for (const auto& account : effects.fetch) [self fetch:account manual:effects.manual];
     [self arrange];
+    if (std::holds_alternative<ConsumeResetTask>(job->result)) [self showResetStatus];
 }
 - (void)startJob:(WorkerResult)work {
     auto job = std::make_shared<MacJob>(std::move(work));

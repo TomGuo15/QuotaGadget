@@ -21,6 +21,7 @@ bool isExecutable(const std::wstring& path);
 std::wstring cliSearchPath();
 #endif
 std::wstring temporaryDirectory();
+std::wstring randomUuid();
 std::wstring randomPathId();
 uint64_t fileSize(const std::wstring& path);
 std::string readFileBytes(const std::wstring& path);

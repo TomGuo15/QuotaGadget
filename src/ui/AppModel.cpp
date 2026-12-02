@@ -98,6 +98,44 @@ std::optional<CliUpdateTaskResult> AppModel::prepareCliUpdate(bool manual, int64
     return task;
 }
 
+const AccountRow* AppModel::selectResetRow(Hit hit) {
+    resetTarget.reset();
+    if (view.face != Face::Gadget || hit.action != Action::Detail || hit.index < 0 ||
+        static_cast<size_t>(hit.index) >= config.rows.size()) return nullptr;
+    const auto& row = config.rows[hit.index];
+    if (row.account.provider != ProviderKind::Codex || row.quota.savedResets <= 0) return nullptr;
+    resetTarget = row.account;
+    resetEmail = row.quota.email;
+    return &row;
+}
+
+const AccountRow* AppModel::selectedResetRow() {
+    if (!resetTarget) return nullptr;
+    const auto row = config.findAccount(*resetTarget);
+    return row != config.rows.end() && row->quota.email == resetEmail ? &*row : nullptr;
+}
+
+std::optional<ConsumeResetTask> AppModel::prepareReset(bool fetching) {
+    const auto* row = selectedResetRow();
+    resetTarget.reset();
+    if (!row || fetching || resetting || !canUseSavedReset(*row)) return {};
+    if (options.isolated) {
+        view.status = L"Saved resets are unavailable in isolated mode.";
+        return {};
+    }
+    view.status.clear();
+    resetting = row->account;
+    return ConsumeResetTask{row->account, home};
+}
+
+WorkerEffects AppModel::accept(ConsumeResetTask& task, int64_t) {
+    resetting.reset();
+    if (config.findAccount(task.account) == config.rows.end()) return {};
+    view.status = utf8ToWide(task.error);
+    if (task.error.empty()) return {{&task.account, 1}, true};
+    return {};
+}
+
 bool mergeRefresh(WorkerResult& pending, const AccountSpec& account, bool manual) {
     auto* fetch = std::get_if<FetchResult>(&pending);
     if (!fetch || !(fetch->account == account)) return false;

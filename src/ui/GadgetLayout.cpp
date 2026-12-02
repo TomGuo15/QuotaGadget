@@ -60,12 +60,13 @@ struct PrimaryWindows {
     const QuotaWindow* week{};
     const QuotaWindow* other{};
     const QuotaWindow* single() const { return five ? five : week ? week : other; }
+    const QuotaWindow* preferred() const { return week ? week : single(); }
 };
 
-PrimaryWindows primaryWindows(const AccountRow& row) {
+PrimaryWindows primaryWindows(const AccountRow& row, std::string_view pool = "Gemini") {
     PrimaryWindows result;
     for (const auto& window : row.quota.windows) {
-        if (row.account.provider == ProviderKind::Antigravity && quotaPool(window.name) != "Gemini") continue;
+        if (row.account.provider == ProviderKind::Antigravity && quotaPool(window.name) != pool) continue;
         if (quotaPeriod(window.name) == QuotaPeriod::FiveHour)
             result.five = &window;
         else if (quotaPeriod(window.name) == QuotaPeriod::Weekly)
@@ -75,12 +76,24 @@ PrimaryWindows primaryWindows(const AccountRow& row) {
     }
     return result;
 }
+
+struct GaugeWindows {
+    const QuotaWindow* top;
+    const QuotaWindow* bottom;
+};
+
+GaugeWindows gaugeWindows(const AccountRow& row, const PrimaryWindows& primary) {
+    if (row.account.provider == ProviderKind::Antigravity)
+        return {primary.preferred(), primaryWindows(row, "Claude").preferred()};
+    return {primary.single(), primary.five ? primary.week : nullptr};
+}
+
 struct GadgetBuilder : Builder {
     const AppConfig& cfg;
     const View& v;
     GadgetBuilder(const AppConfig& config, const View& view) : Builder(view.light), cfg(config), v(view) {}
-    void quotaPercent(Rect r, const QuotaWindow& w, Align align) {
-        auto& pct = text(r, percent(w), 12, Ink::Primary, true, align);
+    void quotaPercent(Rect r, const QuotaWindow& w, Align align, float size = 12) {
+        auto& pct = text(r, percent(w), size, Ink::Primary, true, align);
         pct.mono = true;
         pct.rgb = quotaGradient(v.light, static_cast<float>(remainingPercent(w)) / 100);
     }
@@ -90,7 +103,7 @@ struct GadgetBuilder : Builder {
         text({107, y, 38, 19}, formatCountdown(w.resetEpoch, v.now), 11, Ink::SecondaryText, false, Align::Right)
             .mono = true;
     }
-    void gaugeIcon(ProviderKind provider, const PrimaryWindows& windows, Rect gauge, float stroke, float icon,
+    void gaugeIcon(ProviderKind provider, GaugeWindows windows, Rect gauge, float stroke, float icon,
                    int savedResets) {
         auto arc = [&](const QuotaWindow& w, float start, float sweep) {
             auto& item = add(Mark::Arc, gauge);
@@ -102,10 +115,10 @@ struct GadgetBuilder : Builder {
                                 ? static_cast<float>(std::clamp(100.0 - w.usedPercent, 0.0, 100.0) / 100)
                                 : 0;
         };
-        if (windows.five && windows.week) {
-            arc(*windows.five, -168, 156);
-            arc(*windows.week, 168, -156);
-        } else if (const auto* single = windows.single()) {
+        if (windows.top && windows.bottom) {
+            arc(*windows.top, -168, 156);
+            arc(*windows.bottom, 168, -156);
+        } else if (const auto* single = windows.top ? windows.top : windows.bottom) {
             arc(*single, -212, 244);
         }
         const float inset = (gauge.w - icon) / 2;
@@ -151,7 +164,7 @@ struct GadgetBuilder : Builder {
             const bool hovered = static_cast<int>(i) == v.hoveredRow;
             const auto highlight = out.items.size();
             if (hovered) box({5, top - 4, out.width - 10, 0}, Ink::Tonal, 9);
-            gaugeIcon(row.account.provider, windows, {11, y, 38, 38}, 4, 16, row.quota.savedResets);
+            gaugeIcon(row.account.provider, gaugeWindows(row, windows), {11, y, 38, 38}, 4, 16, row.quota.savedResets);
             if (windows.five && windows.week) {
                 radialValue(*windows.five, L"5h", y);
                 radialValue(*windows.week, L"Wk", y + 19);
@@ -216,14 +229,19 @@ struct GadgetBuilder : Builder {
         for (size_t i = 0; i < cfg.rows.size() && x < out.width - 25; ++i, x += pitch) {
             if (x + pitch <= out.viewport.x) continue;
             const auto& row = cfg.rows[i];
-            const auto windows = primaryWindows(row);
+            const auto windows = gaugeWindows(row, primaryWindows(row));
             if (static_cast<int>(i) == v.hoveredRow) box({x - 3, 4, pitch - 2, 32}, Ink::Tonal, 14);
             gaugeIcon(row.account.provider, windows, {x, 7, 26, 26}, 2.8f, 13, row.quota.savedResets);
-            const Rect value{x + 29, 5, 36, out.height - 10};
-            if (const auto* primary = windows.week ? windows.week : windows.single())
-                quotaPercent(value, *primary, Align::Left);
-            else
-                text(value, L"—", 12, Ink::SecondaryText);
+            if (row.account.provider == ProviderKind::Antigravity && windows.top && windows.bottom) {
+                quotaPercent({x + 29, 6, 36, 14}, *windows.top, Align::Left, 10);
+                quotaPercent({x + 29, 20, 36, 14}, *windows.bottom, Align::Left, 10);
+            } else {
+                const Rect value{x + 29, 5, 36, out.height - 10};
+                if (const auto* primary = windows.bottom ? windows.bottom : windows.top)
+                    quotaPercent(value, *primary, Align::Left);
+                else
+                    text(value, L"—", 12, Ink::SecondaryText);
+            }
             region({x, 0, pitch, out.height}, Action::Detail, {}, static_cast<int>(i));
         }
         if (cfg.rows.empty()) text({x, 0, 80, out.height}, L"No accounts", 11, Ink::SecondaryText);
@@ -375,16 +393,42 @@ std::wstring formatTraySummary(const std::vector<AccountRow>& rows, size_t maxCh
 }
 
 MenuItems buildTrayContextMenu(bool visible, bool compact) {
-    return {{{Action::Refresh, L"Refresh"},
+    return {{Action::Refresh, L"Refresh"},
              {Action::ToggleCompact, L"Compact", compact},
              {Action::Settings, L"Settings"},
-             {Action::Surface, nullptr},
+             {Action::Surface, {}},
              {visible ? Action::Hide : Action::Show, visible ? L"Hide" : L"Show"},
-             {Action::Quit, L"Quit", false, true}}};
+             {Action::Quit, L"Quit", false, true}};
 }
 
-MenuItems buildWidgetContextMenu(bool compact) {
-    return buildTrayContextMenu(true, compact);
+bool canUseSavedReset(const AccountRow& row) {
+    return row.account.provider == ProviderKind::Codex && row.quota.savedResets > 0 && row.quota.error.empty() &&
+           std::ranges::any_of(row.quota.windows, [](const auto& w) { return remainingPercent(w) < 100; });
+}
+
+MenuItems buildWidgetContextMenu(bool compact, const AccountRow* row, bool busy) {
+    auto items = buildTrayContextMenu(true, compact);
+    if (row && row->account.provider == ProviderKind::Codex && row->quota.savedResets > 0) {
+        const bool enabled = !busy && canUseSavedReset(*row);
+        const auto count = std::to_wstring(row->quota.savedResets);
+        items.insert(items.begin(), {{enabled ? Action::UseReset : Action::Surface,
+                                     enabled ? L"↺  Use Reset (" + count + L")" : L"↺  At 100% (" + count + L" saved)"},
+                                    {Action::Surface, {}}});
+    }
+    return items;
+}
+
+MenuItems buildResetConfirmation(const AccountRow& row) {
+    const auto& quota = row.quota;
+    std::wstring account = L"Codex";
+    for (const auto* part : {&quota.tier, &quota.email})
+        if (!part->empty()) account += L" · " + utf8ToWide(*part);
+    const auto expiry = std::ranges::min_element(quota.resetExpiries);
+    auto summary = expiry == quota.resetExpiries.end()
+                       ? L"Reset quota to 100%? (" + std::to_wstring(quota.savedResets) + L" saved)"
+                       : L"Reset to 100%? · exp. " + dateText(localTime(*expiry));
+    return {{Action::Surface, std::move(account)}, {Action::Surface, std::move(summary)},
+            {Action::ConfirmReset, L"✓  Confirm Reset"}, {Action::CancelReset, L"✕  Cancel"}};
 }
 
 Layout makeLayout(const AppConfig& config, const View& view) {

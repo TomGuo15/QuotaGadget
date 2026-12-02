@@ -139,6 +139,9 @@ int renderMacPreviews(const char* directory) {
                 view.face = Face::Settings;
                 save(dir / (prefix + "settings.png"), makeLayout(config, view));
                 save(dir / (prefix + "menu.png"), makeMacPopupMenuLayout(buildTrayContextMenu(true, true), light, 0));
+                const auto& codex = config.rows.front();
+                save(dir / (prefix + "reset-menu.png"), makeMacPopupMenuLayout(buildWidgetContextMenu(true, &codex), light));
+                save(dir / (prefix + "reset-confirm.png"), makeMacPopupMenuLayout(buildResetConfirmation(codex), light));
             }
             renderStressPreviews(
                 [&](const std::string& name, const Layout& base, const Layout* top, float x, float y, int dpi) {

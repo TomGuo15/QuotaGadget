@@ -145,7 +145,7 @@ void renderedInkContrast(bool light) {
 }
 #endif
 template<class Measure>
-void requireLayoutTextFit(Measure measureWidth) {
+void requireLayoutTextFit(Measure measure) {
     AppConfig cfg;
     View view;
     view.now = 1000;
@@ -154,7 +154,7 @@ void requireLayoutTextFit(Measure measureWidth) {
         auto layout = makeLayout(cfg, view);
         for (const auto& item : layout.items) {
             if (item.mark != Mark::Text || item.text.empty()) continue;
-            const float width = measureWidth(item);
+            const float width = measure(item).width;
             if (!(width > 0 && width <= item.rect.w)) {
                 overflow += wideToUtf8(item.text) + " measured " + std::to_string(width) +
                             " DIP in a " + std::to_string(item.rect.w) + " DIP box\n";
@@ -196,7 +196,7 @@ void requireLayoutTextFit(Measure measureWidth) {
         return i.mark == Mark::Arc && i.rect.x > value.rect.x;
     });
     const auto& r = value.rect;
-    const float compactWidth = measureWidth(value);
+    const float compactWidth = measure(value).width;
     if (r.w - compactWidth < 4)
         overflow += "Compact 100% measured " + std::to_string(compactWidth) +
                     " DIP and needs four additional DIPs inside the value box\n";
@@ -204,6 +204,28 @@ void requireLayoutTextFit(Measure measureWidth) {
                 r.x > pill->rect.x && r.x + r.w < pill->rect.x + pill->rect.w &&
                 r.y > pill->rect.y && r.y + r.h < pill->rect.y + pill->rect.h && nextRing->rect.x - (r.x + r.w) >= 6,
             "compact 100% fits its hover pill and clears the next ring");
+
+    std::vector<Item> stacked;
+    for (const auto& item : compact.items)
+        if (item.text == L"100%" && item.rect.x == nextRing->rect.x + 29) stacked.push_back(item);
+    require(stacked.size() == 2, "both Antigravity pools show 100% beside their ring");
+    for (const int dpi : {96, 120, 144, 192}) {
+        const float scale = dpi / 96.0f;
+        float previousBottom = 0;
+        for (auto item : stacked) {
+            require(item.mono && item.bold, "stacked values use the renderer's bold monospaced font");
+            item.size *= scale;
+            const auto metrics = measure(item);
+            const auto top = (item.rect.y + item.rect.h / 2) * scale - metrics.height / 2;
+            const auto bottom = top + metrics.height;
+            require(metrics.width > 0 && metrics.height > 0 &&
+                        std::ceil(metrics.width) <= std::floor(item.rect.w * scale) &&
+                        top >= item.rect.y * scale && bottom <= (item.rect.y + item.rect.h) * scale &&
+                        std::ceil(previousBottom) <= std::floor(top),
+                    "stacked 100% lines fit their slots and occupy disjoint pixel rows at every DPI");
+            previousBottom = bottom;
+        }
+    }
 
     cfg.compact = false;
     ag.windows = {{"Gemini", 0, reset}};
@@ -238,9 +260,9 @@ void requireLayoutTextFit(Measure measureWidth) {
 void radialLayoutTests() {
 #ifdef _WIN32
     Renderer renderer;
-    requireLayoutTextFit([&](const Item& item) { return renderer.measureText(item).width; });
+    requireLayoutTextFit([&](const Item& item) { return renderer.measureText(item); });
 #elif defined(__APPLE__)
-    requireLayoutTextFit(macTextWidth);
+    requireLayoutTextFit(macTextExtent);
 #endif
     const int64_t now = 1000;
     AppConfig cfg;
@@ -271,18 +293,20 @@ void radialLayoutTests() {
     require(icons.size() == 4 && icons[0].mark == Mark::Claude && icons[1].mark == Mark::Codex &&
                 icons[2].mark == Mark::Antigravity && icons[3].mark == Mark::Codex,
             "every configured provider appears in order");
-    require(arcs.size() == 4 && arcs[0].angle == -168 && arcs[0].sweep == 156 && arcs[1].angle == 168 &&
-                arcs[1].sweep == -156 && arcs[2].sweep == 244 && arcs[3].sweep == 244,
+    require(arcs.size() == 5 && arcs[0].angle == -168 && arcs[0].sweep == 156 && arcs[1].angle == 168 &&
+                arcs[1].sweep == -156 && arcs[2].angle == -168 && arcs[2].sweep == 156 &&
+                arcs[3].angle == 168 && arcs[3].sweep == -156 && arcs[4].sweep == 244,
             "dual and single windows use distinct arcs");
+    constexpr std::array<size_t, 5> iconIndices{0, 0, 2, 2, 3};
     for (size_t i = 0; i < arcs.size(); ++i) {
         const auto& arc = arcs[i];
-        const auto& icon = icons[i <= 1 ? 0 : i];
+        const auto& icon = icons[iconIndices[i]];
         require(arc.radius == 17 && arc.size == 4 && arc.rect.w == 38 && arc.rect.h == 38 && icon.rect.w == 16 &&
                     icon.rect.h == 16 && icon.rect.x == arc.rect.x + 11 && icon.rect.y == arc.rect.y + 11,
                 "centered provider artwork and gauge geometry");
     }
     require(std::abs(arcs[0].fraction - .86f) < .0001f && std::abs(arcs[1].fraction - .38f) < .0001f &&
-                arcs[2].fraction == 1 && arcs[3].fraction == 0,
+                arcs[2].fraction == 1 && std::abs(arcs[3].fraction - .88f) < .0001f && arcs[4].fraction == 0,
             "arcs represent remaining quota");
     require(dividers.size() == 3 &&
                 std::all_of(dividers.begin(), dividers.end(),
@@ -374,7 +398,7 @@ void radialLayoutTests() {
             "both modes show the same providers and windows");
     for (size_t i = 0; i < microArcs.size(); ++i) {
         const auto& arc = microArcs[i];
-        const auto& icon = microIcons[i <= 1 ? 0 : i];
+        const auto& icon = microIcons[iconIndices[i]];
         require(arc.rect.w == 26 && arc.rect.h == 26 && arc.sweep == arcs[i].sweep &&
                     arc.fraction == arcs[i].fraction && icon.rect.w == 13 && icon.rect.h == 13 &&
                     icon.rect.x == arc.rect.x + 6.5f && icon.rect.y == arc.rect.y + 6.5f,
@@ -389,6 +413,13 @@ void radialLayoutTests() {
                 "compact items flow horizontally and reuse complete account tooltips");
     }
     const auto& compactWeek = textItem(compact, L"38%");
+    const auto& gemini = textItem(compact, L"100%");
+    const auto& claude = textItem(compact, L"88%");
+    require(gemini.rect.y == 6 && claude.rect.y == 20 && gemini.rect.x == microArcs[2].rect.x + 29 &&
+                gemini.rect.x == claude.rect.x && gemini.rect.h == 14 && claude.rect.h == 14 &&
+                gemini.rect.w == 36 && claude.rect.w == 36 && gemini.rgb == quotaGradient(view.light, 1) &&
+                claude.rgb == quotaGradient(view.light, .88f),
+            "stacked weekly percentages align with their pool halves and use each pool's quota color");
     require(compactWeek.rect.x == microArcs.front().rect.x + 29 && compactWeek.bold && compactWeek.mono &&
                 compactWeek.rgb == week.rgb && textItem(compact, L"0%").rgb == lastPercent.rgb &&
                 textItem(compact, L"—").ink == Ink::SecondaryText &&
@@ -419,6 +450,33 @@ void radialLayoutTests() {
     require(textItem(secondaryOnly, L"Gemini unavailable").rect.h == 38 &&
                 textItem(secondaryOnly, L"56%").rect.y == textItem(secondaryOnly, L"Claude").rect.y,
             "a secondary-only Antigravity account reports both pool states");
+    const auto checkPoolArcs = [&](std::initializer_list<QuotaWindow> windows, float top, float bottom = -1) {
+        cfg.rows.front().quota.windows = windows;
+        for (bool compactMode : {false, true}) {
+            cfg.compact = compactMode;
+            const auto pools = makeLayout(cfg, view);
+            std::vector<Item> gauges;
+            for (const auto& item : pools.items)
+                if (item.mark == Mark::Arc) gauges.push_back(item);
+            if (bottom < 0) {
+                require(gauges.size() == 1 && gauges[0].angle == -212 && gauges[0].sweep == 244 &&
+                            std::abs(gauges[0].fraction - top) < .0001f,
+                        "a single Antigravity pool uses its preferred period for one full arc");
+                if (compactMode) {
+                    const auto label = std::to_wstring(std::lround(top * 100)) + L"%";
+                    require(textItem(pools, label).rect.h == 30, "a single pool keeps the centered compact value");
+                }
+            } else {
+                require(gauges.size() == 2 && std::abs(gauges[0].fraction - top) < .0001f &&
+                            std::abs(gauges[1].fraction - bottom) < .0001f,
+                        "each pool independently prefers weekly, then five-hour, then other windows");
+            }
+        }
+    };
+    checkPoolArcs({{"Gemini Weekly", 7, 0}, {"Gemini 5h", 55, 0}}, .93f);
+    checkPoolArcs({{"Claude/GPT 5h", 84, 0}, {"Claude", 6, 0}}, .16f);
+    checkPoolArcs({{"Claude 5h", 50, 0}, {"Gemini", 60, 0}, {"Claude Wk", 97, 0}}, .4f, .03f);
+    checkPoolArcs({{"Claude/GPT", 31, 0}, {"Gemini 5h", 19, 0}, {"Gemini", 56, 0}}, .81f, .69f);
     constexpr std::array positions{0.f, .2f, .42f, .68f, 1.f};
     constexpr std::array<uint32_t, 5> dark{0xf38ba8, 0xfab387, 0xf9e2af, 0xaee4a2, 0x94e3ae};
     constexpr std::array<uint32_t, 5> light{0xc81e40, 0xbd3c18, 0xb45309, 0x27753b, 0x047857};

@@ -222,6 +222,11 @@ int renderAllPreviews(const std::wstring& directory) {
             savePreviewPng(renderer, makeLayout(config, view), joinPath(directory, prefix + L"settings.png"));
             savePreviewPng(renderer, makePopupMenuLayout(menuSurface, buildWidgetContextMenu(config.compact), light, 192, 0),
                            joinPath(directory, prefix + L"menu.png"));
+            const auto& codex = config.rows.front();
+            savePreviewPng(renderer, makePopupMenuLayout(menuSurface, buildWidgetContextMenu(config.compact, &codex), light, 192),
+                           joinPath(directory, prefix + L"reset-menu.png"));
+            savePreviewPng(renderer, makePopupMenuLayout(menuSurface, buildResetConfirmation(codex), light, 192),
+                           joinPath(directory, prefix + L"reset-confirm.png"));
         }
         savePreviewPng(renderer, makeIconSheetLayout(), joinPath(directory, L"icon-b1-sheet.png"));
         renderStressPreviews(

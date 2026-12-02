@@ -15,13 +15,13 @@ Layout buildPopupMenuLayout(std::span<const MenuItem> items, bool light, float s
     float y = padding;
     for (int i = 0; i < static_cast<int>(items.size()); ++i) {
         const auto& item = items[i];
-        if (!item.label) {
+        if (item.label.empty()) {
             menu.region({}, Action::Surface);
             menu.box({padding + 8, std::floor((y + 4) * scale) / scale, 0, 1 / scale}, Ink::Divider);
             y += 9;
             continue;
         }
-        menu.region({padding, y, 0, rowHeight}, item.action, {}, i);
+        menu.region({padding, y, 0, rowHeight}, item.action, {}, item.action == Action::Surface ? -1 : i);
         const Rect icon{padding + 7, y, 12, rowHeight};
         switch (item.action) {
         case Action::Refresh:
@@ -38,7 +38,10 @@ Layout buildPopupMenuLayout(std::span<const MenuItem> items, bool light, float s
             break;
         default: break;
         }
-        auto& label = menu.text({labelLeft, y, 0, rowHeight}, item.label, 16);
+        const bool accent = item.action == Action::UseReset || item.action == Action::ConfirmReset;
+        auto& label = menu.text({labelLeft, y, 0, rowHeight}, item.label, 16,
+                                accent ? Ink::Accent : item.action == Action::Surface ? Ink::SecondaryText : Ink::Primary);
+        if (accent && light) label.rgb = 0x2563eb;
         if (item.destructive) label.rgb = light ? 0xdc2626 : 0xfca5a5;
         const auto width = measure(label, 65536, context).width;
         menu.out.width = std::max(menu.out.width, std::ceil(width) + labelLeft + labelRight);
@@ -48,12 +51,12 @@ Layout buildPopupMenuLayout(std::span<const MenuItem> items, bool light, float s
         }
         y += rowHeight;
     }
-    menu.out.width = std::min(menu.out.width, 176.0f);
+    menu.out.width = std::min(menu.out.width, 440.0f);
     menu.out.height = y + padding;
     for (auto& region : menu.out.regions) region.rect.w = menu.out.width - 2 * padding;
     for (auto& item : menu.out.items) {
         if (item.mark == Mark::Text) {
-            if (item.ink == Ink::Accent)
+            if (item.align == Align::Center)
                 item.rect.x = menu.out.width - 28;
             else
                 item.rect.w = menu.out.width - labelLeft - labelRight;
@@ -61,7 +64,7 @@ Layout buildPopupMenuLayout(std::span<const MenuItem> items, bool light, float s
             item.rect.w = menu.out.width - 2 * item.rect.x;
         }
     }
-    if (active >= 0 && active < static_cast<int>(items.size()) && items[active].label)
+    if (active >= 0 && active < static_cast<int>(items.size()) && items[active].action != Action::Surface)
         menu.out.items.front().rect = menu.out.regions[active].rect;
     return std::move(menu.out);
 }

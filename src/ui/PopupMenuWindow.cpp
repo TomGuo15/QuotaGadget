@@ -40,7 +40,7 @@ int stepMenuIndex(const MenuItems& items, int active, WPARAM key) {
         active = direction < 0 ? 0 : count - 1;
     for (int remaining = count; remaining > 0; --remaining) {
         active = (active + direction + count) % count;
-        if (items[active].label) return active;
+        if (items[active].action != Action::Surface && !items[active].label.empty()) return active;
     }
     return -1;
 }
@@ -96,6 +96,26 @@ void PopupMenuWindow::hide() {
     ShowWindow(window, SW_HIDE);
 }
 
+void PopupMenuWindow::replace(const MenuItems& model) {
+    if (!showing) return;
+    items = model;
+    active = pressed = -1;
+    layout = makePopupMenuLayout(surface, items, layout.light, dpi);
+    RECT rect{};
+    MONITORINFO monitor{sizeof(monitor), {}, {}, 0};
+    if (!GetWindowRect(window, &rect) ||
+        !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor)) {
+        hide();
+        return;
+    }
+    const LONG w = static_cast<LONG>(std::ceil(layout.width * dpi / 96));
+    const LONG h = static_cast<LONG>(std::ceil(layout.height * dpi / 96));
+    const auto& work = monitor.rcWork;
+    SetWindowPos(window, nullptr, std::max(work.left, std::min(rect.left, work.right - w)),
+                 std::max(work.top, std::min(rect.top, work.bottom - h)), w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+    if (!surface.paint(window, layout, dpi, true)) hide();
+}
+
 int PopupMenuWindow::hit(LPARAM point) const {
     const float scale = 96.0f / dpi;
     return layout.hit(GET_X_LPARAM(point) * scale, GET_Y_LPARAM(point) * scale).index;
@@ -110,8 +130,12 @@ void PopupMenuWindow::highlight(int index) {
 
 void PopupMenuWindow::choose(int index) {
     if (index < 0) return;
-    hide();
-    PostMessageW(owner, selected, static_cast<WPARAM>(items[index].action), 0);
+    const auto action = items[index].action;
+    if (action != Action::UseReset) hide();
+    if (action == Action::UseReset || action == Action::ConfirmReset)
+        SendMessageW(owner, selected, static_cast<WPARAM>(action), 0);
+    else if (action != Action::CancelReset)
+        PostMessageW(owner, selected, static_cast<WPARAM>(action), 0);
 }
 
 LRESULT PopupMenuWindow::message(UINT msg, WPARAM wp, LPARAM lp) {

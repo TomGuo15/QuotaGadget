@@ -108,7 +108,7 @@ void hideChild(NSPanel* p) {
     pressed = {};
     if (activate) {
         auto owner = app;
-        [owner hideQuickMenu];
+        if (hit.action != Action::UseReset) [owner hideQuickMenu];
         [owner activate:hit];
     }
 }
@@ -305,7 +305,7 @@ void hideChild(NSPanel* p) {
     if (animation) return;
     animation = [NSTimer timerWithTimeInterval:1./30 repeats:YES block:^(NSTimer* t) {
         bool moving = self->model->view.reorder.advance(steadyMillis());
-        bool spinning = self->model->view.signingIn || self->model->view.updatingClis ||
+        bool spinning = self->model->resetting || self->model->view.signingIn || self->model->view.updatingClis ||
             std::ranges::any_of(self->jobs, [](const auto& job) {
                 return std::holds_alternative<FetchResult>(job->result);
             });
@@ -465,6 +465,22 @@ void hideChild(NSPanel* p) {
         [self quickMenu:event inView:statusItem.button];
     } else [self setCardVisible:!cardPanel.visible];
 }
+- (BOOL)fetchingRow:(const AccountRow*)row {
+    return row && std::ranges::any_of(jobs, [&](const auto& job) {
+        return mergeRefresh(job->result, row->account, false);
+    });
+}
+- (void)showResetStatus {
+    if (model->view.status.empty() || !cardPanel.visible) return;
+    const NSRect work = cardPanel.screen.visibleFrame;
+    detail = makeMacTooltipLayout(model->view.status, model->view.light, NSWidth(work), NSHeight(work));
+    const auto size = CGSizeMake(detail.width, detail.height);
+    const auto origin = macTooltipOrigin(cardPanel.frame, work, size, model->config.compact);
+    [tooltip setFrame:{origin, size} display:YES];
+    if (!tooltip.parentWindow) [cardPanel addChildWindow:tooltip ordered:NSWindowAbove];
+    [tooltip orderFront:nil];
+    tooltip.contentView.needsDisplay = YES;
+}
 - (void)quickMenu:(NSEvent*)event inView:(NSView*)source {
     [self hideQuickMenu];
     const BOOL fromStatusItem = source == statusItem.button;
@@ -475,7 +491,12 @@ void hideChild(NSPanel* p) {
                                           : [source.window convertPointToScreen:event.locationInWindow];
     hideChild(tooltip);
     hideChild(barPanel);
-    menuLayout = makeMacPopupMenuLayout(buildTrayContextMenu(cardPanel.visible, model->config.compact), model->view.light);
+    const NSPoint point = [source convertPoint:event.locationInWindow fromView:nil];
+    const auto* row = model->selectResetRow(source == card ? layout.hit(point.x, point.y) : Hit{});
+    const bool busy = model->resetting || [self fetchingRow:row];
+    const auto items = fromStatusItem ? buildTrayContextMenu(cardPanel.visible, model->config.compact)
+                                      : buildWidgetContextMenu(model->config.compact, row, busy);
+    menuLayout = makeMacPopupMenuLayout(items, model->view.light);
     menuLayout.glass = false;
     auto view = [[QuickMenuView alloc] initWithFrame:NSMakeRect(0, 0, menuLayout.width, menuLayout.height)];
     view->app = self;
@@ -519,6 +540,28 @@ void hideChild(NSPanel* p) {
 }
 - (void)activate:(Hit)hit {
     switch (hit.action) {
+    case Action::UseReset: {
+        const auto* row = model->selectedResetRow();
+        if (!row || !canUseSavedReset(*row) || model->resetting || [self fetchingRow:row]) {
+            [self hideQuickMenu];
+            return;
+        }
+        menuLayout = makeMacPopupMenuLayout(buildResetConfirmation(*row), model->view.light);
+        menuLayout.glass = false;
+        const NSRect old = menuPanel.frame, work = menuPanel.screen.visibleFrame;
+        const CGFloat x = std::max(NSMinX(work), std::min(NSMinX(old), NSMaxX(work) - menuLayout.width));
+        const CGFloat y = std::max(NSMinY(work), NSMaxY(old) - menuLayout.height);
+        [menuPanel setFrame:NSMakeRect(x, y, menuLayout.width, menuLayout.height) display:NO];
+        auto content = menuPanel.contentView.subviews.lastObject;
+        content.frame = menuPanel.contentView.bounds;
+        content.needsDisplay = YES;
+        return;
+    }
+    case Action::ConfirmReset: {
+        if (auto task = model->prepareReset([self fetchingRow:model->selectedResetRow()]))
+            [self startJob:std::move(*task)];
+        return;
+    }
     case Action::Refresh: [self refresh:YES]; break;
     case Action::ToggleCompact:
         model->toggleSetting(model->config.compact);

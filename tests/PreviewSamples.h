@@ -36,7 +36,7 @@ inline void populatePreviewSample(AppConfig& config, View& view) {
                                  {{"Gemini 5h", 8, now + 10980},
                                   {"Gemini Week", 26, now + 532800},
                                   {"Claude 5h", 83, now + 3120},
-                                  {"Claude Week", 59, now + 342000}},
+                                  {"Claude Week", 94, now + 342000}},
                                  "Ultra", "orbit@example.com"));
 }
 

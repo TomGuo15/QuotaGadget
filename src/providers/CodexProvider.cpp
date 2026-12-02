@@ -64,6 +64,16 @@ void provider::readCodexIdentity(const Json& auth, AccountQuota& q) {
 
 namespace {
 using namespace provider;
+std::optional<std::string> codexRpc(const std::wstring& cli, const std::wstring& profile, CancelToken stop,
+                                    decltype(RpcHandshake::next) next) {
+    const RpcHandshake handshake{
+        R"({"id":1,"method":"initialize","params":{"clientInfo":{"name":"quota-gadget","title":null,"version":"1.0"},"capabilities":null}})",
+        next};
+    return runHiddenProcess(cli, ProcessMode::Usage, profile,
+                            {{L"CODEX_HOME", profile}, {L"OPENAI_API_KEY", L""}, {L"CODEX_API_KEY", L""}},
+                            L"app-server --listen stdio://", stop, steadyMillis() + 20000, &handshake);
+}
+
 std::wstring codexHeaders(const Json& auth) {
     const auto token = auth["tokens"]["access_token"].stringView(),
                account = auth["tokens"]["account_id"].stringView();
@@ -90,15 +100,10 @@ std::optional<AccountQuota> provider::fetchCodexCli(const AccountSpec& account, 
     const auto expectedAccount = auth["tokens"]["account_id"].stringView();
     if (expectedAccount.empty()) return {};
 
-    constexpr RpcHandshake handshake{
-        R"({"id":1,"method":"initialize","params":{"clientInfo":{"name":"quota-gadget","title":null,"version":"1.0"},"capabilities":null}})",
+    const auto result = codexRpc(findProviderCli(ProviderKind::Codex), account.profileDir, stop,
         [](const Json&, const std::wstring&) -> std::optional<std::string> {
             return "{\"method\":\"initialized\"}\n{\"id\":2,\"method\":\"account/rateLimits/read\"}";
-        }};
-    const auto result =
-        runHiddenProcess(findProviderCli(ProviderKind::Codex), ProcessMode::Usage, account.profileDir,
-                         {{L"CODEX_HOME", account.profileDir}, {L"OPENAI_API_KEY", L""}, {L"CODEX_API_KEY", L""}},
-                         L"app-server --listen stdio://", stop, steadyMillis() + 20000, &handshake);
+        });
     if (!result || stop.stop_requested()) return {};
     const auto json = Json::parse(*result);
     const auto reportedAccount = json["accountId"].stringView();
@@ -128,6 +133,36 @@ std::optional<AccountQuota> provider::fetchCodexCli(const AccountSpec& account, 
         std::ranges::sort(quota.resetExpiries);
     }
     return quota;
+}
+
+std::string consumeCodexReset(const AccountSpec& account, const std::wstring& home, CancelToken stop,
+                              decltype(&provider::findProviderCli) findCli) {
+    constexpr auto unconfirmed = "Could not confirm reset. Refresh to check quota.";
+    try {
+        if (account.provider != ProviderKind::Codex) return "Invalid profile";
+        SrwLockGuard lock(providerGate(ProviderKind::Codex), stop);
+        if (!lock || stop.stop_requested()) return "Reset cancelled";
+        const auto auth = joinPath(account.profileDir, L"auth.json");
+        if ((!isDefaultProfile(account) && !ownedProfilePath(home, account.profileDir)) ||
+            !isSafeIsolatedPath(auth) || !fileExists(auth)) return "Invalid profile";
+        const auto cli = findCli(ProviderKind::Codex);
+        if (cli.empty()) return "Install codex CLI to use saved resets.";
+        const auto result = codexRpc(cli, account.profileDir, stop,
+            [](const Json&, const std::wstring&) -> std::optional<std::string> {
+                return "{\"method\":\"initialized\"}\n{\"id\":2,\"method\":\"account/rateLimitResetCredit/consume\","
+                       "\"params\":{\"idempotencyKey\":\"" + wideToUtf8(randomUuid()) + "\"}}";
+            });
+        if (result) {
+            const auto reply = Json::parse(*result);
+            const auto outcome = reply["outcome"].stringView();
+            if (outcome == "reset" || outcome == "alreadyRedeemed") return {};
+            if (outcome == "nothingToReset") return "Quota is already at 100%.";
+            if (outcome == "noCredit") return "No saved resets available.";
+        }
+    } catch (const std::exception&) {
+        // A lost response may follow a successful redemption. Never repeat the request.
+    }
+    return unconfirmed;
 }
 
 void provider::loadCodexResetCredits(AccountQuota& q, const Json& auth, CancelToken stop, OAuthRequest send) {

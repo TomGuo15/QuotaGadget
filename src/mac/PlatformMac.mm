@@ -153,10 +153,8 @@ std::wstring temporaryDirectory() {
     if (path.empty()) invalidPath();
     return path;
 }
-std::wstring randomPathId() {
-    auto id = utf8ToWide(NSUUID.UUID.UUIDString.lowercaseString.UTF8String);
-    std::erase(id, L'-');
-    return id;
+std::wstring randomUuid() {
+    return utf8ToWide(NSUUID.UUID.UUIDString.lowercaseString.UTF8String);
 }
 bool fileExists(const std::wstring& path) {
     struct stat entry{};

@@ -49,7 +49,7 @@ NSString* string(std::wstring_view value) {
 - (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task didReceiveResponse:(NSURLResponse*)response
  completionHandler:(void (^)(NSURLSessionResponseDisposition))complete {
     self.status = [(NSHTTPURLResponse*)response statusCode];
-    if (response.expectedContentLength > static_cast<int64_t>(self.cap)) {
+    if (self.cap && response.expectedContentLength > static_cast<int64_t>(self.cap)) {
         self.failed = YES;
         complete(NSURLSessionResponseCancel);
     } else complete(NSURLSessionResponseAllow);
@@ -84,7 +84,9 @@ RawHttpReply request(NSURL* url, bool local, const std::wstring& headers, const 
     @autoreleasepool {
         if (!url || stop.stop_requested()) return {};
         NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
-        if (!body.empty()) {
+        [req setValue:@"QuotaGadget/1" forHTTPHeaderField:@"User-Agent"];
+        if (cap == 0) req.HTTPMethod = @"HEAD";
+        else if (!body.empty()) {
             req.HTTPMethod = @"POST";
             req.HTTPBody = [NSData dataWithBytes:body.data() length:body.size()];
         }
@@ -122,10 +124,13 @@ RawHttpReply request(NSURL* url, bool local, const std::wstring& headers, const 
             }
         }
         [session finishTasksAndInvalidate];
-        if (state.failed || stop.stop_requested()) return {};
+        if (stop.stop_requested()) return {};
         RawHttpReply reply;
         reply.status = static_cast<unsigned long>(state.status);
-        if (state.bytes.length && reply.status >= 200 && reply.status < 300)
+        if (reply.status < 200 || reply.status >= 300) return reply;
+        if (state.failed) return {};
+        if (cap == 0) reply.finalUrl = task.response.URL.absoluteString.UTF8String ?: "";
+        else if (state.bytes.length)
             reply.body.assign(static_cast<const char*>(state.bytes.bytes), state.bytes.length);
         return reply;
     }

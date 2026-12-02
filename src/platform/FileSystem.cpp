@@ -56,14 +56,11 @@ std::wstring temporaryDirectory() {
     return path;
 }
 
-std::wstring randomPathId() {
+std::wstring randomUuid() {
     GUID id{};
     wchar_t text[40]{};
     if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, text, 40)) invalidPath();
-    std::wstring result;
-    for (const auto ch : std::wstring_view(text))
-        if (ch != L'{' && ch != L'}' && ch != L'-') result += ch;
-    return result;
+    return std::wstring(text + 1, 36); // StringFromGUID2 encloses the UUID in braces.
 }
 
 bool fileExists(const std::wstring& path) {
@@ -215,6 +212,12 @@ void writeFileAtomic(const std::wstring& path, std::string_view data) {
 }
 
 #endif
+
+std::wstring randomPathId() {
+    auto id = randomUuid();
+    std::erase(id, L'-');
+    return id;
+}
 
 AppConfig loadConfigFile(const std::wstring& path) {
 #ifdef _WIN32

@@ -4,7 +4,7 @@
 namespace qg {
 
 void GadgetWindow::fetch(const AccountSpec& a, bool manual) {
-    if (model.options.isolated || closing) return;
+    if (model.options.isolated || closing || model.resetting == a) return;
     if (jobs.mergeRefresh(a, manual)) return;
     jobs.start(hwnd, FetchResult{a, model.home, manual, false, {}});
     SetTimer(hwnd, spinTimer, 33, nullptr);
@@ -53,11 +53,16 @@ void GadgetWindow::done(LPARAM message) {
     if (reorder && effects.cancelReorder) settings.stopReorder();
     for (const auto& account : effects.fetch) fetch(account, effects.manual);
     if (std::holds_alternative<CliUpdateTaskResult>(*result)) scheduleClis();
-    if (!jobs.fetching() && !model.view.signingIn && !model.view.updatingClis) {
+    if (!jobs.fetching() && !model.resetting && !model.view.signingIn && !model.view.updatingClis) {
         KillTimer(hwnd, spinTimer);
         model.view.spin = 0;
     }
     arrange();
+    if (std::holds_alternative<ConsumeResetTask>(*result) && !model.view.status.empty() && IsWindowVisible(hwnd)) {
+        POINT anchor{};
+        GetCursorPos(&anchor);
+        tooltip.show(hwnd, anchor, dpi, model.view.light, model.view.status, TooltipPlacement::SideWing);
+    }
     updateTray();
 }
 

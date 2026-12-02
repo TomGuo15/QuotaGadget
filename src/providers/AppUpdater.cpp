@@ -4,20 +4,14 @@
 
 namespace qg::appUpdate {
 namespace {
-constexpr std::string_view base = "https://github.com/TomGuo15/QuotaGadget/releases/download/";
-std::wstring assetUrl(const Json& release, std::string_view name) {
-    std::wstring url;
+bool hasAsset(const Json& release, std::string_view name, std::string_view url) {
+    bool found = false;
     for (const auto& asset : release["assets"].items()) {
         if (asset["name"].stringView() != name) continue;
-        const auto link = asset["browser_download_url"].stringView();
-        if (!url.empty() || !link.starts_with(base)) return {};
-        auto rest = link.substr(base.size());
-        auto slash = rest.find('/');
-        if (slash == rest.npos || rest.substr(0, slash) != release["tag_name"].stringView() ||
-            rest.substr(slash + 1) != name) return {};
-        url = utf8ToWide(link);
+        if (found || asset["browser_download_url"].stringView() != url) return false;
+        found = true;
     }
-    return url;
+    return found;
 }
 std::string_view checksum(std::string_view lines) {
     std::string_view result;
@@ -42,21 +36,32 @@ Result run(CancelToken stop, const std::wstring& target, decltype(&httpsGetRaw) 
     };
     auto release = fetch(L"https://api.github.com/repos/TomGuo15/QuotaGadget/releases/latest", 262144,
                          L"Accept: application/vnd.github+json").json();
-    if (release.status != 200) return Result::Failed;
-    const auto& data = release.data;
-    if (data["draft"].flag(true) || data["prerelease"].flag(true)) return Result::Current;
-    auto version = data["tag_name"].stringView();
+    std::string tag;
+    if (release.status == 403 || release.status == 429) {
+        auto page = fetch(L"https://github.com/TomGuo15/QuotaGadget/releases/latest", 0);
+        constexpr std::string_view prefix = "https://github.com/TomGuo15/QuotaGadget/releases/tag/";
+        if (page.status != 200 || !page.finalUrl.starts_with(prefix)) return Result::Failed;
+        tag = page.finalUrl.substr(prefix.size());
+        if (!tag.starts_with('v') || tag.find_first_not_of("0123456789.", 1) != tag.npos) return Result::Failed;
+    } else {
+        if (release.status != 200) return Result::Failed;
+        if (release.data["draft"].flag(true) || release.data["prerelease"].flag(true)) return Result::Current;
+        tag = release.data["tag_name"].stringView();
+    }
+    std::string_view version(tag);
     if (version.starts_with('v') || version.starts_with('V')) version.remove_prefix(1);
     if (!cliUpdate::validSemVer(version)) return Result::Failed;
     if (cliUpdate::compareSemVer(version, appVersion) <= 0) return Result::Current;
-    const auto sums = assetUrl(data, "SHA256SUMS.txt"), asset = assetUrl(data, assetName);
-    if (sums.empty() || asset.empty()) return Result::Failed;
+    const auto base = "https://github.com/TomGuo15/QuotaGadget/releases/download/" + tag + "/";
+    const auto sums = base + "SHA256SUMS.txt", asset = base + std::string(assetName);
+    if (release.status == 200 && (!hasAsset(release.data, "SHA256SUMS.txt", sums) ||
+                                  !hasAsset(release.data, assetName, asset))) return Result::Failed;
     AppInstall stage(target);
     if (!stage.prepare()) return Result::NotWritable;
-    auto manifest = fetch(sums, 65536);
+    auto manifest = fetch(utf8ToWide(sums), 65536);
     const auto hash = checksum(manifest.body);
     if (manifest.status != 200 || hash.empty()) return Result::Failed;
-    auto binary = fetch(asset, 16 * 1024 * 1024);
+    auto binary = fetch(utf8ToWide(asset), 16 * 1024 * 1024);
     if (binary.status != 200 || binary.body.size() < 65536 || stop.stop_requested()) return Result::Failed;
 #ifdef _WIN32
     if (!binary.body.starts_with("MZ")) return Result::Failed;

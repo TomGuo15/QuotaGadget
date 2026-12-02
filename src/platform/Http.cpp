@@ -1,4 +1,5 @@
 #include "Http.h"
+#include "core/Utf8.h"
 #include <winhttp.h>
 
 namespace qg {
@@ -18,7 +19,8 @@ RawHttpReply request(const wchar_t* host, const std::wstring& path, const std::w
     if (!session.value || !WinHttpSetTimeouts(session.value, timeout, timeout, timeout, timeout)) return {};
     WinHttpHandle conn{WinHttpConnect(session.value, host, port, 0)};
     if (!conn.value) return {};
-    WinHttpHandle req{WinHttpOpenRequest(conn.value, body.empty() ? L"GET" : L"POST", path.c_str(), nullptr,
+    const auto method = cap == 0 ? L"HEAD" : body.empty() ? L"GET" : L"POST";
+    WinHttpHandle req{WinHttpOpenRequest(conn.value, method, path.c_str(), nullptr,
                                          nullptr, nullptr, tls ? WINHTTP_FLAG_SECURE : 0)};
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     if (redirects && !WinHttpSetOption(req.value, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy))) return {};
@@ -40,6 +42,15 @@ RawHttpReply request(const wchar_t* host, const std::wstring& path, const std::w
                              &bytes, nullptr) ||
         r.status < 200 || r.status >= 300)
         return r;
+    if (cap == 0) {
+        bytes = 0;
+        if (WinHttpQueryOption(req.value, WINHTTP_OPTION_URL, nullptr, &bytes) ||
+            GetLastError() != ERROR_INSUFFICIENT_BUFFER || !bytes) return {};
+        std::wstring url(bytes / sizeof(wchar_t), L'\0');
+        if (!WinHttpQueryOption(req.value, WINHTTP_OPTION_URL, url.data(), &bytes)) return {};
+        r.finalUrl = wideToUtf8(url.c_str());
+        return r;
+    }
     char chunk[8192];
     do {
         if (stop.stop_requested() || steadyMillis() >= deadline ||

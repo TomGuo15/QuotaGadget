@@ -20,6 +20,7 @@ public:
 private:
     friend class SettingsController;
     friend void test::windowChrome();
+    friend void test::resetMenuFixture(const std::wstring&, const AccountSpec&);
     static constexpr UINT trayEvent = WM_APP + 2;
     static constexpr UINT initialRefresh = WM_APP + 3;
     static constexpr UINT_PTR pollTimer = 1;

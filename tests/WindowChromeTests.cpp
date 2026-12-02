@@ -1,4 +1,5 @@
 #include "ui/GadgetWindow.h"
+#include "ProviderFixtures.h"
 #include <dwmapi.h>
 #include <objbase.h>
 #include <stdexcept>
@@ -120,6 +121,99 @@ void windowChrome() {
     GetWindowRect(popup.hwnd, &after);
     require(after.left == movedX && after.top == movedY,
             "moving Settings updates the anchor instead of snapping back");
+
+}
+
+void resetMenuFixture(const std::wstring& home, const AccountSpec& account) {
+    check(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)), "initialize COM for the reset popup");
+    struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
+    struct Owner {
+        HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, 0, 0, 1, 1,
+                                    nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        ~Owner() { if (hwnd) DestroyWindow(hwnd); }
+    } popup;
+    check(popup.hwnd != nullptr, "create hidden reset menu owner");
+    // Only the fixture CLI and tokenless synthetic account are present. Construct
+    // the host without starting the app, discovery, polling or automatic updates.
+    GadgetWindow card({joinPath(home, L"reset-ui.json"), false, true});
+    card.hwnd = popup.hwnd;
+    const auto require = check;
+    struct RestoreProc {
+        HWND hwnd;
+        LONG_PTR proc;
+        ~RestoreProc() {
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, proc);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        }
+    } restore{popup.hwnd, SetWindowLongPtrW(popup.hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(GadgetWindow::proc))};
+    SetWindowLongPtrW(popup.hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&card));
+    auto& menu = card.menu;
+    HWND resetPopup = createFramelessPopup(popup.hwnd, L"QuotaGadget.Test.ResetMenu", PopupMenuWindow::proc, 0,
+                                           {0, 0, 320, 280}, &menu);
+    require(resetPopup != nullptr, "create hidden saved reset popup");
+    menu.owner = popup.hwnd;
+    auto& rows = card.model.config.rows;
+    rows = {{{ProviderKind::Codex, defaultProfileDir(ProviderKind::Codex)}, {}}, {account, {}}};
+    auto& target = rows.back();
+    const auto calls = joinPath(account.profileDir, L"reset-calls");
+    writeFileAtomic(joinPath(account.profileDir, L"reset-reply"), R"({"id":2,"result":{"outcome":"reset"}})");
+    const auto menuClick = [&](Action action) {
+        for (const auto& r : menu.layout.regions) {
+            if (r.hit.action != action) continue;
+            const auto point = MAKELPARAM(r.rect.x + 10, r.rect.y + r.rect.h / 2);
+            SendMessageW(resetPopup, WM_LBUTTONDOWN, MK_LBUTTON, point);
+            SendMessageW(resetPopup, WM_LBUTTONUP, 0, point);
+            return;
+        }
+        throw std::runtime_error("missing reset menu action");
+    };
+    for (bool compact : {false, true}) {
+        const auto before = fileExists(calls) ? readFileBytes(calls) : std::string{};
+        target.quota.windows = {{"5h", 0, 0}, {"Week", 12, 0}};
+        target.quota.savedResets = 2;
+        target.quota.email = "second@example.test";
+        card.model.config.compact = compact;
+        card.layout = makeLayout(card.model.config, card.model.view);
+        const auto rowPoint = compact ? MAKELPARAM(card.pixels(94), card.pixels(20))
+                                      : MAKELPARAM(card.pixels(25), card.pixels(71));
+        const auto open = [&] {
+            const auto* row = card.model.selectResetRow(card.hit(rowPoint));
+            require(row == &target, "native card hit selects the second Codex account");
+            menu.items = buildWidgetContextMenu(compact, row);
+            menu.layout = makePopupMenuLayout(menu.surface, menu.items, false, menu.dpi);
+            menu.showing = true;
+        };
+        const auto confirmMenu = [&] {
+            open();
+            menuClick(Action::UseReset);
+            require(menu.visible() && menu.window == resetPopup && menu.items.front().label == L"Codex · second@example.test" &&
+                        menu.items[1].label == L"Reset quota to 100%? (2 saved)" && card.jobs.empty(),
+                    "Use Reset changes the same popup to confirmation for the hit account");
+        };
+        const auto checkDismissal = [&](auto dismiss) {
+            confirmMenu();
+            dismiss();
+            require(!menu.visible() && card.jobs.empty() && (fileExists(calls) ? readFileBytes(calls) : std::string{}) == before,
+                    "dismissal closes the menu without invoking the mock app-server");
+        };
+        checkDismissal([&] { menuClick(Action::CancelReset); });
+        checkDismissal([&] { SendMessageW(resetPopup, WM_KEYDOWN, VK_ESCAPE, 0); });
+        checkDismissal([&] { SendMessageW(resetPopup, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(-10, -10)); });
+        confirmMenu();
+        menuClick(Action::ConfirmReset);
+        const auto deadline = steadyMillis() + 15000;
+        while (!card.jobs.empty() && steadyMillis() < deadline) {
+            MSG finished{};
+            if (PeekMessageW(&finished, popup.hwnd, WorkerQueue::finishedMessage, WorkerQueue::finishedMessage, PM_REMOVE))
+                DispatchMessageW(&finished);
+            else MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_POSTMESSAGE);
+        }
+        const auto after = readFileBytes(calls);
+        require(!menu.visible() && card.jobs.empty() && !card.model.resetting && target.quota.savedResets == 1 &&
+                target.quota.windows.size() == 1 && target.quota.windows.front().usedPercent == 0 &&
+                after.starts_with(before) && Json::parse(std::string_view(after).substr(before.size()))["method"].stringView() ==
+                    "account/rateLimitResetCredit/consume", "Confirm consumes once and refreshes the selected fixture account");
+    }
 }
 
 } // namespace qg::test

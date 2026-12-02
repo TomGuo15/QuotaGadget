@@ -87,6 +87,7 @@ void GadgetWindow::visibility(bool show) {
 }
 void GadgetWindow::trayMenu() {
     if (closing) return;
+    model.selectResetRow({});
     clearTip();
     hideHoverBar();
     POINT point{};
@@ -99,7 +100,11 @@ void GadgetWindow::widgetMenu(POINT point) {
     if (closing) return;
     clearTip();
     hideHoverBar();
-    menu.show(hwnd, point, false, model.view.light, buildWidgetContextMenu(model.config.compact));
+    POINT client = point;
+    ScreenToClient(hwnd, &client);
+    const auto* row = model.selectResetRow(layout.hit(dips(client.x), dips(client.y)));
+    const bool busy = model.resetting || (row && jobs.mergeRefresh(row->account, false));
+    menu.show(hwnd, point, false, model.view.light, buildWidgetContextMenu(model.config.compact, row, busy));
 }
 
 } // namespace qg

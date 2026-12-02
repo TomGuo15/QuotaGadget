@@ -2,7 +2,6 @@
 #include "core/Config.h"
 #include "Reorder.h"
 #include "Theme.h"
-#include <array>
 
 namespace qg {
 
@@ -29,7 +28,10 @@ enum class Action {
     UpdateClis,
     Hide,
     Show,
-    Quit
+    Quit,
+    UseReset,
+    ConfirmReset,
+    CancelReset
 };
 
 struct Hit {
@@ -114,12 +116,14 @@ Layout makeLayout(const AppConfig&, const View&);
 
 struct MenuItem {
     Action action;
-    const wchar_t* label;
+    std::wstring label;
     bool checked = false;
     bool destructive = false;
 };
-using MenuItems = std::array<MenuItem, 6>;
-MenuItems buildWidgetContextMenu(bool compact);
+using MenuItems = std::vector<MenuItem>;
+bool canUseSavedReset(const AccountRow&);
+MenuItems buildWidgetContextMenu(bool compact, const AccountRow* row = nullptr, bool busy = false);
+MenuItems buildResetConfirmation(const AccountRow&);
 MenuItems buildTrayContextMenu(bool visible, bool compact);
 std::wstring formatAccountTooltip(const AccountRow&, int64_t now);
 std::string_view shortAccountLabel(const std::vector<AccountRow>&, size_t index);

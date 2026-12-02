@@ -32,6 +32,10 @@ struct AppModel {
     std::optional<AddAccountResult> prepareAddAccount(ProviderKind);
     std::optional<CliUpdateTaskResult> prepareCliUpdate(bool manual, int64_t now);
     WorkerEffects acceptWorkerResult(WorkerResult&, int64_t now);
+    const AccountRow* selectResetRow(Hit);
+    const AccountRow* selectedResetRow();
+    std::optional<ConsumeResetTask> prepareReset(bool fetching);
+    std::optional<AccountSpec> resetting;
 
     bool toggleSetting(bool&);
     bool toggleAutoUpdate();
@@ -39,6 +43,9 @@ struct AppModel {
     bool toggleStartup(bool (*setStartup)(bool), std::wstring_view failureMessage);
 
 private:
+    std::optional<AccountSpec> resetTarget;
+    std::string resetEmail;
+    WorkerEffects accept(ConsumeResetTask&, int64_t);
     WorkerEffects accept(FetchResult&, int64_t now);
     WorkerEffects accept(AddAccountResult&, int64_t);
     WorkerEffects accept(DiscoverResult&, int64_t);

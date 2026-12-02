@@ -3,7 +3,7 @@
 
 namespace qg {
 
-namespace test { void popupMouseActions(); }
+namespace test { void popupMouseActions(); void resetMenuFixture(const std::wstring&, const AccountSpec&); }
 
 Layout makePopupMenuLayout(Surface&, const MenuItems&, bool light, UINT dpi, int active = -1);
 RECT placePopupMenuRect(RECT work, POINT anchor, SIZE size, LONG gap, bool tray);
@@ -14,11 +14,13 @@ public:
     static constexpr UINT selected = WM_APP + 4;
     ~PopupMenuWindow();
     void show(HWND owner, POINT anchor, bool tray, bool light, const MenuItems&);
+    void replace(const MenuItems&);
     void hide();
     bool visible() const { return showing; }
 
 private:
     friend void test::popupMouseActions();
+    friend void test::resetMenuFixture(const std::wstring&, const AccountSpec&);
     Surface surface;
     Layout layout;
     MenuItems items{};

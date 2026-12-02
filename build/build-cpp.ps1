@@ -63,7 +63,7 @@ try {
     & link.exe @link /SUBSYSTEM:WINDOWS "/OUT:$exe" @appObjects
     if ($LASTEXITCODE) { throw "Application link failed ($LASTEXITCODE)" }
     $bytes = (Get-Item -LiteralPath $exe).Length
-    if ($bytes -ge 307200) { throw "QuotaGadget must be smaller than 300 KiB (got $bytes bytes)" }
+    if ($bytes -ge 524288) { throw "QuotaGadget must be smaller than 512 KiB (got $bytes bytes)" }
     Write-Host "$exe ($bytes bytes)"
     # Explorer caches icons by path, even after a build replaces the executable.
     $shellProbe = Join-Path $objDir ("icon-check-" + [guid]::NewGuid() + ".exe")

@@ -107,8 +107,9 @@ The linker applies `/LTCG`, dead-code removal, and identical COMDAT folding.
 Flat renderer caches and a flat child environment keep lookup code small.
 Namespace-scope initialization avoids function-local static guards, and the
 Windows build uses the inbox CRT for locale-independent JSON number conversion.
-The embedded images use PNG compression; larger launcher icon frames use indexed color to keep the executable within budget.
-The resulting native PE must be smaller than 307,200 bytes.
+The embedded images use lossless PNG compression. Launcher and tray icon frames
+use 32-bit RGBA PNGs.
+The resulting native PE is about 315 KiB. The build enforces a 512 KiB size limit.
 The production image has standard Windows PE sections and imports only inbox DLLs.
 
 The build runs `QuotaGadgetTests.exe` for unit tests. With `-RenderPreviews`, it

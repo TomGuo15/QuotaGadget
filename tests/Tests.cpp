@@ -210,7 +210,6 @@ void legacyClaudeProfiles() {
     const auto saved = Json::parse(readFileBytes(f.config));
     check(saved["accounts"].items().size() == 2 && saved["accounts"].items()[0]["futureId"].number() == 7 &&
               saved["accounts"].items()[0]["profileDir"].text() == wideToUtf8(local) &&
-              saved["accounts"].items()[0]["ProfileDir"].text() == wideToUtf8(local) &&
               loadConfigFile(f.config).rows.size() == 2, "Claude migration survives settings save and reload");
     accounts.items()[2].setString("profileDir", wideToUtf8((f.root / L"outside").wstring()));
     legacy.set("accounts", accounts);

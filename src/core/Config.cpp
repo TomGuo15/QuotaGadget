@@ -117,8 +117,6 @@ Json serializeConfigJson(const AppConfig& c) {
         }
         item.setString("provider", key(row.account.provider));
         item.setString("profileDir", wideToUtf8(row.account.profileDir));
-        if (row.account.provider == ProviderKind::Claude && item.contains("ProfileDir"))
-            item.setString("ProfileDir", wideToUtf8(row.account.profileDir));
         accounts.push(std::move(item));
     }
     root.set("accounts", std::move(accounts));

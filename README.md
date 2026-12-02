@@ -79,7 +79,7 @@ Configuration, cached quotas, and isolated Codex profiles are stored locally in 
 powershell -NoProfile -ExecutionPolicy Bypass -File build\build-cpp.ps1
 ```
 
-Runs the native C++20 unit test suite and builds unpacked `dist\QuotaGadget.exe` (`< 300 KiB`, `/W4 /WX`, inbox Windows DLLs only). Optional flags: `-OutDir obj\stage`, `-RenderPreviews obj\previews`.
+Runs the native C++20 unit test suite and builds unpacked `dist\QuotaGadget.exe` (about 315 KiB, `/W4 /WX`, inbox Windows DLLs only). The build enforces a 512 KiB size limit. Optional flags: `-OutDir obj\stage`, `-RenderPreviews obj\previews`.
 
 **macOS 13+** — Xcode Command Line Tools (`clang++` + macOS SDK):
 

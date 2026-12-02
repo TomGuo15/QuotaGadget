@@ -99,13 +99,13 @@ void renderStressPreviews(Save save, Menu menu, Tip tip) {
             view.face = Face::Settings;
             const auto settings = [&](const char* state) { scene(std::string("settings-") + state, makeLayout(config, view)); };
             settings("idle");
-            view.setPointer({Action::ReorderAccount, 0});
+            view.setPointer({Action::ReorderAccount, 0, {}});
             settings("row");
-            view.setPointer({Action::Remove, 0});
+            view.setPointer({Action::Remove, 0, {}});
             settings("remove-hover");
-            view.setPointer({Action::Remove, 0}, {Action::Remove, 0});
+            view.setPointer({Action::Remove, 0, {}}, {Action::Remove, 0, {}});
             settings("remove-press");
-            view.setPointer({Action::AlwaysOnTop}, {Action::AlwaysOnTop});
+            view.setPointer({Action::AlwaysOnTop, -1, {}}, {Action::AlwaysOnTop, -1, {}});
             settings("toggle-press");
             view.setPointer({});
             view.signingIn = true;

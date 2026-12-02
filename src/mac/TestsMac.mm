@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CALayer.h>
 #import "MacApp.h"
+#include "core/Version.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -326,7 +327,7 @@ void macPresentationTests() {
     const auto settings = makeSettingsLayout(config, {});
     if (std::any_of(settings.items.begin(), settings.items.end(), [](const Item& i) { return i.text == L"Close"; }))
         throw std::runtime_error("redundant Close in macOS Settings");
-    for (const auto* label : {L"Settings", L"Theme", L"Always on top", L"Launch at login", L"Auto-update", L"v1.2.3", L"Check", L"Quit"})
+    for (const auto* label : {L"Settings", L"Theme", L"Always on top", L"Launch at login", L"Auto-update", appVersionWide.data(), L"Check", L"Quit"})
         if (std::none_of(settings.items.begin(), settings.items.end(), [&](const Item& i){ return i.text == label; }))
             throw std::runtime_error("macOS Settings labels");
     for (bool compact : {false, true}) {

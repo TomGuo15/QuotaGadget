@@ -90,6 +90,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build and test Universal app and render Retina previews
         run: bash build/build-mac.sh --render-previews obj/mac-previews
+      - name: Extract the packaged Retina app icon
+        run: |
+          iconutil -c iconset dist/QuotaGadget.app/Contents/Resources/AppIcon.icns -o obj/packaged.iconset
+          cp obj/packaged.iconset/icon_512x512@2x.png obj/mac-previews/
+          size=$(sips -g pixelWidth -g pixelHeight obj/mac-previews/icon_512x512@2x.png)
+          grep -q 'pixelWidth: 1024$' <<< "$size"
+          grep -q 'pixelHeight: 1024$' <<< "$size"
       - name: Launch the packaged app with an isolated fixture
         run: |
           fixture="$(mktemp -d)"

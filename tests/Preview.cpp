@@ -6,12 +6,14 @@
 #include "ui/PopupMenuWindow.h"
 #include "ui/RenderGraphics.h"
 #include "platform/FileSystem.h"
+#include <shlobj.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <vector>
 
 namespace qg {
 
@@ -101,6 +103,48 @@ void saveTooltipPreview(Renderer& renderer, Surface& surface, const AppConfig& c
     savePreviewPng(renderer, card, path, &popup, {(origin.x - x) / 2.0f, (origin.y - y) / 2.0f});
 }
 } // namespace
+
+int checkExplorerIcon(const wchar_t* executable, const wchar_t* output) {
+    constexpr UINT side = 256;
+    try {
+        // Explorer may have cached this path before the build replaced the executable.
+        SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSH, executable, nullptr);
+        ComPtr<IShellItemImageFactory> item;
+        check(SHCreateItemFromParsingName(executable, nullptr, IID_PPV_ARGS(&item)));
+        UniqueHandle<HBITMAP, DeleteObject> image;
+        check(item->GetImage({side, side}, SIIGBF_ICONONLY, &image.value));
+        auto wic = imaging();
+        ComPtr<IWICBitmap> bitmap;
+        check(wic->CreateBitmapFromHBITMAP(image.value, nullptr, WICBitmapUsePremultipliedAlpha, &bitmap));
+        writePng(wic.Get(), bitmap.Get(), output, 96);
+        UINT width{}, height{};
+        check(bitmap->GetSize(&width, &height));
+        if (width != side || height != side) {
+            std::fprintf(stderr, "FAIL Explorer returned %u x %u instead of 256 x 256\n", width, height);
+            return 1;
+        }
+        std::vector<BYTE> pixels(side * side * 4);
+        check(bitmap->CopyPixels(nullptr, side * 4, static_cast<UINT>(pixels.size()), pixels.data()));
+        const auto pixel = [&](UINT x, UINT y) { return &pixels[(y * side + x) * 4]; };
+        const auto blueArc = [](const BYTE* p) { return p[3] >= 240 && p[0] > p[2] + 80; };
+        const auto* jewel = pixel(128, 128);
+        // The Shell's gray fallback frame can span 256 px around a tiny centered icon.
+        // Check the opaque tile on each axis and the blue arc well outside that center.
+        if (pixel(32, 128)[3] < 240 || pixel(224, 128)[3] < 240 ||
+            pixel(128, 32)[3] < 240 || pixel(128, 224)[3] < 240 ||
+            !blueArc(pixel(40, 128)) || !blueArc(pixel(128, 40)) ||
+            jewel[0] < 220 || jewel[1] < 220 || jewel[2] < 220 || jewel[3] < 240) {
+            std::fputs("FAIL Explorer 256 px icon lacks the full-size tile, blue gauge or white jewel\n", stderr);
+            return 1;
+        }
+        std::puts("PASS Explorer 256 px icon with full-size tile, blue gauge and white jewel");
+        return 0;
+    } catch (Failure failure) {
+        std::fprintf(stderr, "FAIL Explorer icon extraction or PNG export (HRESULT 0x%08lX)\n",
+                     static_cast<unsigned long>(failure.hr));
+        return 1;
+    }
+}
 
 Layout makeIconSheetLayout() {
     Layout sheet;
@@ -222,12 +266,12 @@ int smokeRelaunch(const std::wstring& path) {
 
 int wmain(int argc, wchar_t** argv) {
     if (argc == 1) return qg::test::runAll();
-    if (argc != 3) return 2;
     const std::wstring_view mode(argv[1]);
-    if (mode == L"--smoke-relaunch") return qg::test::smokeRelaunch(argv[2]);
-    if (mode != L"--render-previews") return 2;
+    if (argc == 3 && mode == L"--smoke-relaunch") return qg::test::smokeRelaunch(argv[2]);
+    const bool explorer = argc == 4 && mode == L"--check-explorer-icon";
+    if (!explorer && (argc != 3 || mode != L"--render-previews")) return 2;
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
-    const auto result = qg::renderAllPreviews(argv[2]);
+    const auto result = explorer ? qg::checkExplorerIcon(argv[2], argv[3]) : qg::renderAllPreviews(argv[2]);
     CoUninitialize();
     return result;
 }

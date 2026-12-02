@@ -1,11 +1,13 @@
-# Render the B1 gauge and four-point jewel at four times each output resolution.
+# Supersample the small gauge and jewel. GDI+ antialiases the large frame at native resolution.
 using namespace System.Drawing
 using namespace System.Drawing.Drawing2D
 using namespace System.Drawing.Imaging
 using namespace System.IO
+using namespace System.Windows.Media.Imaging
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName PresentationCore
 $assets = Join-Path (Split-Path $PSScriptRoot) 'resources\Assets'
 
 function New-StarPath {
@@ -27,7 +29,7 @@ function New-StarPath {
     return $path
 }
 function New-IconFrame([int]$size, [string]$kind) {
-    $pixels = $size * 4
+    $pixels = if ($size -eq 256) { $size } else { $size * 4 }
     $hi = [Bitmap]::new($pixels, $pixels, [PixelFormat]::Format32bppPArgb)
     $g = [Graphics]::FromImage($hi)
     $g.SmoothingMode = [SmoothingMode]::AntiAlias
@@ -83,15 +85,95 @@ function New-IconFrame([int]$size, [string]$kind) {
     $down.DrawImage($hi, [Rectangle]::new(0,0,$size,$size), 0,0,$pixels,$pixels, [GraphicsUnit]::Pixel)
     $down.Dispose()
     $hi.Dispose()
-    $stream = [MemoryStream]::new()
-    $lo.Save($stream, [ImageFormat]::Png)
-    $lo.Dispose()
-    $data = $stream.ToArray()
-    $stream.Dispose()
-    return ,$data
+    return $lo
+}
+
+function Write-IconDib([BinaryWriter]$writer, [Bitmap]$bitmap) {
+    $size = $bitmap.Width
+    $maskStride = 4 * [int][Math]::Ceiling($size / 32)
+    $mask = [byte[]]::new($size * $maskStride)
+    $writer.Write([uint32]40)             # BITMAPINFOHEADER
+    $writer.Write([int]$size)
+    $writer.Write([int](2 * $size))       # XOR and AND heights combined
+    $writer.Write([uint16]1)
+    $writer.Write([uint16]32)
+    $writer.Write([uint32]0)              # BI_RGB
+    $writer.Write([uint32]($size * $size * 4))
+    $writer.Write([byte[]]::new(16))      # resolution and palette fields
+    for ($row = 0; $row -lt $size; $row++) {
+        for ($x = 0; $x -lt $size; $x++) {
+            $pixel = $bitmap.GetPixel($x, $size - 1 - $row)
+            $writer.Write($pixel.ToArgb()) # little-endian BGRA
+            if ($pixel.A -eq 0) {
+                $byte = $row * $maskStride + ($x -shr 3)
+                $mask[$byte] = $mask[$byte] -bor (0x80 -shr ($x % 8))
+            }
+        }
+    }
+    $writer.Write($mask)
+}
+
+function Write-IndexedPng([Stream]$stream, [Bitmap]$bitmap, [bool]$tile) {
+    $size = $bitmap.Width
+    $indices = [byte[]]::new($size * $size)
+    $buckets = @{}
+    $sums = [Collections.Generic.List[int[]]]::new()
+    for ($y = 0; $y -lt $size; $y++) {
+        for ($x = 0; $x -lt $size; $x++) {
+            $p = $bitmap.GetPixel($x, $y)
+            if ($tile -and $p.A -lt 255) {
+                # Only the tile outline is translucent. Keep clear pixels separate.
+                $key = if ($p.A -eq 0) { 0 } else { 1 + ($p.A -shr 4) }
+            } elseif ($tile) {
+                # Subdivide coarse RGB bins along the blue-to-cyan-to-white gradient.
+                $step = if ($p.B -lt 128) { 2 } else { 3 }
+                $shade = ([int]$p.R + $p.G) -shr $step
+                $key = 0x1000000 + ($p.ToArgb() -band 0xC0C0C0) + $shade
+            } else {
+                # The small tray artwork has translucent ink as well as edges.
+                $alpha = if ($p.A -eq 0) { 0 } elseif ($p.A -eq 255) { 9 } else { 1 + ($p.A -shr 5) }
+                $key = ($alpha -shl 24) -bor ($p.ToArgb() -band 0xC0C0C0)
+            }
+            if (!$buckets.ContainsKey($key)) {
+                $buckets[$key] = $sums.Count
+                $sums.Add([int[]]::new(5))
+            }
+            $index = $buckets[$key]
+            $indices[$y * $size + $x] = $index
+            $sum = $sums[$index]
+            $sum[0] += $p.A
+            $sum[1] += $p.R
+            $sum[2] += $p.G
+            $sum[3] += $p.B
+            $sum[4]++
+        }
+    }
+    $colors = [Collections.Generic.List[Windows.Media.Color]]::new()
+    foreach ($sum in $sums) {
+        $colors.Add([Windows.Media.Color]::FromArgb(
+            ($sum[0] / $sum[4]), ($sum[1] / $sum[4]), ($sum[2] / $sum[4]), ($sum[3] / $sum[4])))
+    }
+    $palette = [BitmapPalette]::new($colors)
+    $image = [BitmapSource]::Create($size, $size, 96, 96, [Windows.Media.PixelFormats]::Indexed8,
+        $palette, $indices, $size)
+    $encoder = [PngBitmapEncoder]::new()
+    $encoder.Frames.Add([BitmapFrame]::Create($image))
+    $encoded = [MemoryStream]::new()
+    $encoder.Save($encoded)
+    $png = $encoded.ToArray()
+    $encoded.Dispose()
+    # Keep sRGB. Its gamma is implied, and ICO dimensions are always in pixels.
+    $stream.Write($png, 0, 8)
+    for ($pos = 8; $pos -lt $png.Length; $pos += $chunkSize) {
+        $chunkSize = 12 + [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, $pos))
+        $type = [Text.Encoding]::ASCII.GetString($png, $pos + 4, 4)
+        if ($type -ne 'pHYs' -and $type -ne 'gAMA') {
+            $stream.Write($png, $pos, $chunkSize)
+        }
+    }
 }
 foreach ($kind in 'Gadget','TrayDark','TrayLight') {
-    $sizes = if ($kind -eq 'Gadget') { @(16,24,32,48,128) } else { @(16,24,32,48) }
+    $sizes = if ($kind -eq 'Gadget') { @(16,32,48,256) } else { @(16,24,32,48) }
     $stream = [MemoryStream]::new()
     $writer = [BinaryWriter]::new($stream)
     $writer.Write([uint16]0)
@@ -99,7 +181,18 @@ foreach ($kind in 'Gadget','TrayDark','TrayLight') {
     $writer.Write([uint16]$sizes.Count)
     $offset = 6 + 16 * $sizes.Count
     $frames = foreach ($size in $sizes) {
-        $frame = New-IconFrame $size $kind
+        $bitmap = New-IconFrame $size $kind
+        $payload = [MemoryStream]::new()
+        if ($kind -eq 'Gadget' -and $size -lt 256) {
+            $dib = [BinaryWriter]::new($payload)
+            Write-IconDib $dib $bitmap
+            $dib.Dispose()
+        } else {
+            Write-IndexedPng $payload $bitmap ($kind -eq 'Gadget')
+        }
+        $bitmap.Dispose()
+        $frame = $payload.ToArray()
+        $payload.Dispose()
         $writer.Write([byte]($size % 256))
         $writer.Write([byte]($size % 256))
         $writer.Write([uint16]0)

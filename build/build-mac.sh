@@ -57,10 +57,13 @@ cp resources/Assets/*.png "$assets/"
 cp resources/mac/Info.plist "$app/Contents/"
 iconset="$obj/AppIcon.iconset"
 mkdir -p "$iconset"
-sips -s format png resources/Assets/Gadget.ico --out "$obj/icon.png" >/dev/null
+master="$iconset/icon_512x512@2x.png"
+xcrun swift build/AppIcon.swift "$master"
 for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" "$obj/icon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
-    sips -z "$((size * 2))" "$((size * 2))" "$obj/icon.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+    sips -z "$size" "$size" "$master" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    if [[ $size != 512 ]]; then
+        sips -z "$((size * 2))" "$((size * 2))" "$master" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+    fi
 done
 iconutil -c icns "$iconset" -o "$assets/AppIcon.icns"
 codesign --force --deep -s - "$app"

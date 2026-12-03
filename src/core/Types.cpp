@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <charconv>
+#include <filesystem>
+#include <iterator>
 #include <stdexcept>
 
 #ifdef _WINDOWS_
@@ -12,12 +14,50 @@
 namespace qg {
 namespace {
 
-bool separator(wchar_t ch) {
+namespace fs = std::filesystem;
+
+fs::path toPath(std::wstring_view text) {
 #ifdef _WIN32
-    return ch == L'\\' || ch == L'/';
+    return fs::path(text);
 #else
-    return ch == L'/';
+    return fs::path(wideToUtf8(text));
 #endif
+}
+
+std::wstring fromPath(const fs::path& path) {
+#ifdef _WIN32
+    return path.wstring();
+#else
+    return utf8ToWide(path.string());
+#endif
+}
+
+fs::path absoluteRoot(const fs::path& path) {
+    if (!path.is_absolute()) return {};
+#ifdef _WIN32
+    const auto name = path.root_name().make_preferred().wstring();
+    if (name.size() == 2 && name.back() == L':') return path.root_path();
+
+    // MSVC treats the server as root_name and the share as the first relative component.
+    if (!name.starts_with(L"\\\\") || name == L"\\\\?" || name == L"\\\\." ||
+        path.root_directory().native().size() != 1)
+        return {};
+    const auto share = std::next(path.begin(), 2);
+    if (share == path.end() || share->empty() || *share == L"." || *share == L"..") return {};
+    auto root = path.root_path();
+    root += share->native();
+    return root;
+#else
+    return "/";
+#endif
+}
+
+fs::path leafPath(std::wstring_view text) {
+    const auto path = toPath(text);
+#ifdef _WIN32
+    if (path == absoluteRoot(path)) return {};
+#endif
+    return path.filename();
 }
 
 } // namespace
@@ -39,33 +79,28 @@ void appendNumber(std::wstring& text, uint64_t value, unsigned minDigits) {
     text.append(digits, end);
 }
 
-std::wstring_view pathRoot(std::wstring_view path) {
-#ifndef _WIN32
-    return path.starts_with(L'/') ? path.substr(0, 1) : std::wstring_view{};
-#else
-    if (path.size() >= 3 && path[1] == L':' && separator(path[2])) return path.substr(0, 3);
-    if (path.size() >= 2 && separator(path[0]) && separator(path[1])) {
-        const auto serverEnd = path.find_first_of(L"\\/", 2);
-        if (serverEnd == path.npos || serverEnd == 2 || serverEnd + 1 == path.size()) return {};
-        const auto shareEnd = path.find_first_of(L"\\/", serverEnd + 1);
-        if (shareEnd == serverEnd + 1) return {};
-        return path.substr(0, shareEnd);
-    }
-    return {};
-#endif
+std::wstring pathRoot(std::wstring_view path) {
+    return fromPath(absoluteRoot(toPath(path)));
 }
 
 std::wstring joinPath(std::wstring_view parent, std::wstring_view child) {
-    if (parent.empty() || !pathRoot(child).empty()) return std::wstring(child);
-    std::wstring result(parent);
-    if (child.empty()) return result;
+    const auto suffix = toPath(child);
+    if (parent.empty() || !absoluteRoot(suffix).empty()) return std::wstring(child);
 #ifdef _WIN32
-    if (!separator(parent.back())) result += L'\\';
+    if (child.empty()) return std::wstring(parent);
+    auto result = toPath(parent);
+    if (suffix.has_root_path()) {
+        // operator/ would discard the parent for a root-relative or differently lettered child.
+        result /= L"";
+        const auto first = child.find_first_not_of(L"\\/");
+        if (first != child.npos) result += child.substr(first);
+    } else {
+        result /= suffix;
+    }
+    return result.make_preferred().wstring();
 #else
-    if (!separator(parent.back())) result += L'/';
+    return fromPath(toPath(parent) / suffix);
 #endif
-    result += child;
-    return result;
 }
 
 std::wstring joinText(std::initializer_list<std::wstring_view> parts) {
@@ -77,32 +112,20 @@ std::wstring joinText(std::initializer_list<std::wstring_view> parts) {
     return result;
 }
 
-std::wstring parentPath(std::wstring_view path) {
-    const auto root = pathRoot(path);
-    if (!root.empty() && path.size() <= root.size()) return std::wstring(root);
+std::wstring parentPath(std::wstring_view text) {
+    const auto path = toPath(text);
 #ifdef _WIN32
-    const auto split = path.find_last_of(L"\\/");
-#else
-    const auto split = path.rfind(L'/');
+    if (const auto root = absoluteRoot(path); path == root) return fromPath(root);
 #endif
-    if (split == path.npos) return {};
-    return std::wstring(path.substr(0, std::max(split, root.size())));
+    return fromPath(path.parent_path());
 }
 
-std::wstring_view fileName(std::wstring_view path) {
-    if (path == pathRoot(path)) return {};
-#ifdef _WIN32
-    const auto split = path.find_last_of(L"\\/");
-#else
-    const auto split = path.rfind(L'/');
-#endif
-    return path.substr(split == path.npos ? 0 : split + 1);
+std::wstring fileName(std::wstring_view path) {
+    return fromPath(leafPath(path));
 }
 
-std::wstring_view fileExtension(std::wstring_view path) {
-    const auto name = fileName(path);
-    const auto dot = name.find_last_of(L'.');
-    return dot == name.npos || dot == 0 || name == L".." ? std::wstring_view{} : name.substr(dot);
+std::wstring fileExtension(std::wstring_view path) {
+    return fromPath(leafPath(path).extension());
 }
 
 AccountSpec::AccountSpec(ProviderKind provider, std::wstring_view profile)

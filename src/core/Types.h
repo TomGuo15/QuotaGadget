@@ -60,9 +60,9 @@ std::wstring joinText(std::initializer_list<std::wstring_view> parts);
 void appendNumber(std::wstring& text, uint64_t value, unsigned minDigits = 1);
 std::wstring joinPath(std::wstring_view parent, std::wstring_view child);
 std::wstring parentPath(std::wstring_view path);
-std::wstring_view fileName(std::wstring_view path);
-std::wstring_view fileExtension(std::wstring_view path);
-std::wstring_view pathRoot(std::wstring_view path);
+std::wstring fileName(std::wstring_view path);
+std::wstring fileExtension(std::wstring_view path);
+std::wstring pathRoot(std::wstring_view path);
 std::string_view providerName(ProviderKind);
 
 } // namespace qg

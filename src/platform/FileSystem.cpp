@@ -97,10 +97,8 @@ std::wstring normalizeFullPath(const std::wstring& path) {
 }
 
 bool isSafeIsolatedPath(const std::wstring& path) {
-    const auto rootLength = pathRoot(path).size();
-    if (!rootLength || path.find(L'\0') != path.npos || path.starts_with(L"\\\\?\\") ||
-        path.starts_with(L"\\\\.\\"))
-        return false;
+    const auto root = pathRoot(path);
+    if (root.empty() || path.find(L'\0') != path.npos) return false;
     for (auto current = path;; current = parentPath(current)) {
         const auto name = fileName(current);
         if (name == L".." || name == L"." || (!name.empty() && (name.back() == L' ' || name.back() == L'.')) ||
@@ -111,7 +109,7 @@ bool isSafeIsolatedPath(const std::wstring& path) {
             if (!missing(GetLastError())) return false;
         } else if (attrs & FILE_ATTRIBUTE_REPARSE_POINT)
             return false;
-        if (current.size() == rootLength) return true;
+        if (current == root) return true;
     }
 }
 
@@ -303,10 +301,11 @@ AppOptions parseAppOptions(int argc, wchar_t* argv[]) {
         if (!isSafeIsolatedPath(options.config) ||
             !isSafeIsolatedPath(joinPath(parentPath(options.config), L"cache.json")))
             fail("Choose an isolated folder");
+        const auto root = pathRoot(options.config);
         for (auto path = options.config;; path = parentPath(path)) {
             for (const auto& dir : protectedDirs)
                 if (equalPath(path, dir)) fail("Choose an isolated folder");
-            if (path == pathRoot(path)) break;
+            if (path == root) break;
         }
         if (equalPath(fileName(options.config), L"cache.json")) fail("Choose a distinct config file");
     } else

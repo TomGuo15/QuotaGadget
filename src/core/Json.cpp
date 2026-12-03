@@ -1,11 +1,6 @@
 #include "Json.h"
 #include "core/Error.h"
-#ifdef _WIN32
-#include <cerrno>
-#include <locale.h>
-#include <stdio.h>
-#include <stdlib.h>
-#elif defined(__APPLE__)
+#ifdef __APPLE__
 #include <cerrno>
 #include <cstdio>
 #include <xlocale.h>
@@ -23,15 +18,7 @@ namespace qg {
 
 namespace {
 constinit const Json missing(Json::Null);
-#ifdef _WIN32
-struct NumericLocale {
-    _locale_t value = _create_locale(LC_NUMERIC, "C");
-    ~NumericLocale() {
-        if (value) _free_locale(value);
-    }
-};
-const NumericLocale numericLocale;
-#elif defined(__APPLE__)
+#ifdef __APPLE__
 struct NumericLocale {
     locale_t value = newlocale(LC_NUMERIC_MASK, "C", nullptr);
     ~NumericLocale() { if (value) freelocale(value); }
@@ -111,15 +98,10 @@ Json Json::num(double n) {
     Json j;
     j.kind = Number;
     char digits[64];
-#ifdef _WIN32
-    if (!numericLocale.value) invalid();
-    const auto count = _snprintf_s_l(digits, sizeof(digits), _TRUNCATE, "%.17g", numericLocale.value, n);
-    if (count < 0) invalid();
-    j.value.assign(digits, static_cast<size_t>(count));
-#elif defined(__APPLE__)
+#ifdef __APPLE__
     if (!numericLocale.value) invalid();
     const int count = snprintf_l(digits, sizeof(digits), numericLocale.value, "%.17g", n);
-    if (count < 0 || static_cast<size_t>(count) >= sizeof(digits)) invalid();
+    if (count <= 0 || static_cast<size_t>(count) >= sizeof(digits)) invalid();
     j.value.assign(digits, static_cast<size_t>(count));
 #else
     const auto converted = std::to_chars(digits, digits + sizeof(digits), n);
@@ -196,26 +178,20 @@ std::string_view Json::stringView() const {
     return kind == String ? std::string_view(value) : std::string_view{};
 }
 double Json::number(double fallback) const {
-    if (kind != Number) return fallback;
-#ifdef _WIN32
-    if (!numericLocale.value) return fallback;
-    char* end = nullptr;
-    errno = 0;
-    const double n = _strtod_l(value.c_str(), &end, numericLocale.value);
-    if (value.empty() || end != value.c_str() + value.size() || !std::isfinite(n) || (n == 0 && errno == ERANGE))
-        return fallback;
-#elif defined(__APPLE__)
+    if (kind != Number || value.empty()) return fallback;
+#ifdef __APPLE__
     if (!numericLocale.value) return fallback;
     char* end = nullptr;
     errno = 0;
     const double n = strtod_l(value.c_str(), &end, numericLocale.value);
-    if (end == value.c_str() || end != value.c_str() + value.size() || !std::isfinite(n) || (n == 0 && errno == ERANGE))
-        return fallback;
+    if (end != value.c_str() + value.size() || (n == 0 && errno == ERANGE)) return fallback;
 #else
     double n;
-    if (std::from_chars(value.data(), value.data() + value.size(), n).ec != std::errc{}) return fallback;
+    const auto end = value.data() + value.size();
+    const auto converted = std::from_chars(value.data(), end, n);
+    if (converted.ec != std::errc{} || converted.ptr != end) return fallback;
 #endif
-    return n;
+    return std::isfinite(n) ? n : fallback;
 }
 bool Json::flag(bool fallback) const {
     return kind == Boolean ? value == "true" : fallback;

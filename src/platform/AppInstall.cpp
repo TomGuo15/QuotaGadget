@@ -1,5 +1,6 @@
 #include "AppInstall.h"
 #include "FileSystem.h"
+#include "core/Error.h"
 #include <bcrypt.h>
 #include <cwchar>
 #include <exception>
@@ -43,13 +44,11 @@ std::wstring installScopeSuffix() {
         if (n && n < required) path.assign(longPath, 0, n);
     }
     CharLowerBuffW(path.data(), static_cast<DWORD>(path.size()));
-    uint32_t hash = 2166136261u;
-    for (const unsigned char byte : std::string_view(reinterpret_cast<const char*>(path.data()),
-                                                     path.size() * sizeof(wchar_t))) {
-        hash = (hash ^ byte) * 16777619u;
-    }
+    const std::string_view bytes(reinterpret_cast<const char*>(path.data()), path.size() * sizeof(wchar_t));
+    unsigned char digest[32];
+    if (!sha256(bytes, digest)) fail("Could not hash the install directory");
     wchar_t suffix[10];
-    swprintf_s(suffix, L".%08x", hash);
+    swprintf_s(suffix, L".%02x%02x%02x%02x", digest[0], digest[1], digest[2], digest[3]);
     return suffix;
 }
 

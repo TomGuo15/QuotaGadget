@@ -105,18 +105,21 @@ struct SettingsBuilder : Builder {
         button({210, y + 3, 58, 25}, L"Cancel", Action::Cancel);
     }
     void updatePill(float y) {
-        constexpr Action action = Action::UpdateClis;
-        const auto& status = v.cliUpdateStatus;
-        const bool result = v.manualUpdateFeedback && !v.updatingClis;
-        const bool retry = result && (status.find(L"failed") != status.npos || status.starts_with(L"Failed") ||
-            status.starts_with(L"Run installer") || status.starts_with(L"Move to Applications"));
-        const bool busy = v.manualUpdateFeedback && v.updatingClis;
-        Rect r{64, y, busy || result ? 96.f : 67.f, 24};
+        constexpr Action action = Action::UpdateApp;
+        const auto& status = v.appUpdateStatus;
+        const bool result = v.manualUpdateFeedback && !v.updatingApp;
+        const bool retry = result && status == L"App check failed";
+        const bool needsInstaller = result && (status == L"Run installer to update" ||
+                                               status == L"Move to Applications to update");
+        const bool warning = retry || needsInstaller;
+        const bool busy = v.manualUpdateFeedback && v.updatingApp;
+        const bool showDetail = result && (needsInstaller || status == L"Updated · Restarting…");
+        Rect r{64, y, showDetail ? 158.f : busy || result ? 96.f : 67.f, 24};
         if (result) {
             auto& bg = add(Mark::Box, r, Ink::Primary, 12);
-            bg.rgb = retry ? 0xf59e0b : 0x10b981;
+            bg.rgb = warning ? 0xf59e0b : 0x10b981;
             bg.opacity = down(action) ? .30f : over(action) ? .20f : .14f;
-        } else pill(r, action, !v.updatingClis);
+        } else pill(r, action, !v.updatingApp);
         const bool refresh = !result || retry;
         const auto amber = v.light ? 0x92400eu : 0xfbbf24u;
         if (refresh) {
@@ -126,11 +129,11 @@ struct SettingsBuilder : Builder {
             r.x += 25;
         }
         const auto label = busy ? L"Checking…" : !result ? L"Check" : retry ? L"Retry" :
-            status.starts_with(L"Updated ") ? L"✓ Updated" : L"✓ Up to date";
-        auto& title = text({r.x, y, r.w - (refresh ? 25 : 0), 24}, label, 11, Ink::SecondaryText, false,
-                           refresh ? Align::Left : Align::Center);
-        if (result) title.rgb = retry ? amber : (v.light ? 0x059669 : 0x34d399);
-        if (!v.updatingClis) region({64, y, r.w, 24}, action, L"Check for updates");
+            showDetail ? status.c_str() : status == L"Updated · Reopen app" ? L"✓ Updated" : L"✓ Up to date";
+        auto& title = text({r.x, y, r.w - (refresh ? 25 : 0), 24}, label, needsInstaller ? 10.f : 11.f,
+                           Ink::SecondaryText, false, refresh ? Align::Left : Align::Center);
+        if (result) title.rgb = warning ? amber : (v.light ? 0x059669 : 0x34d399);
+        if (!v.updatingApp) region({64, y, r.w, 24}, action, L"Check for updates");
     }
     void settings() {
         Rect back{14, 10, 28, 28};
@@ -173,10 +176,10 @@ struct SettingsBuilder : Builder {
         opacityRow(y += 34);
         preference(y += 34, L"Always on top", cfg.alwaysOnTop, Action::AlwaysOnTop);
         preference(y += 34, startupLabel, cfg.launchAtStartup, Action::ToggleStartup);
-        preference(y += 34, L"Auto-update", cfg.autoUpdateClis, Action::AutoUpdateClis);
+        preference(y += 34, L"Auto-update", cfg.autoUpdateApp, Action::AutoUpdateApp);
         y += 46;
         text({16, y, 46, 24}, appVersionWide, 11, Ink::SecondaryText);
-        if (v.cliUpdateAvailable) updatePill(y);
+        if (v.appUpdateAvailable) updatePill(y);
         destructive({226, y, 44, 24}, Action::Quit);
         vertical(44, y + 38, v);
     }

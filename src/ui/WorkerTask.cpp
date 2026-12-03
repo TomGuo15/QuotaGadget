@@ -1,5 +1,4 @@
 #include "WorkerTask.h"
-#include "providers/CliUpdater.h"
 #include "providers/ProviderCommon.h"
 #include <algorithm>
 
@@ -49,18 +48,15 @@ void executeTask(AddAccountResult& task, CancelToken stop) {
 }
 
 void executeTask(DiscoverResult& task, CancelToken stop) {
-    for (const auto provider : cliUpdate::providers) {
+    for (const auto provider : {ProviderKind::Codex, ProviderKind::Claude, ProviderKind::Antigravity}) {
         if (stop.stop_requested()) break;
         AccountSpec account{provider, defaultProfileDir(provider)};
         if (canImport(account, stop)) task.found.push_back(std::move(account));
     }
 }
 
-void executeTask(CliUpdateTaskResult& task, CancelToken stop) {
-    if (task.checkApp) task.app = appUpdate::run(stop);
-    if (task.app != appUpdate::Result::Installed && task.targets != cliUpdate::Targets{} && !stop.stop_requested())
-        task.summary = cliUpdate::summarizeCliUpdates(cliUpdate::run(task.targets, stop));
-    task.success = !stop.stop_requested();
+void executeTask(AppUpdateTaskResult& task, CancelToken stop) {
+    task.result = appUpdate::run(stop);
 }
 
 } // namespace

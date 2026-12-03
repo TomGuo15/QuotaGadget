@@ -1,26 +1,22 @@
-#include "providers/CliUpdater.h"
-#include "providers/AppUpdater.h"
+#include "core/Scheduler.h"
 #include "core/Version.h"
 #include "platform/FileSystem.h"
-#include "ui/AppModel.h"
 #include "platform/Handles.h"
 #ifdef __APPLE__
 #include "platform/Process.h"
 #endif
+#include "providers/AppUpdater.h"
+#include "ui/AppModel.h"
 #include <algorithm>
-#include <chrono>
+#include <filesystem>
 #include <iterator>
 #include <stdexcept>
-#include <thread>
-#include <filesystem>
 
 namespace qg::test {
 
 namespace fs = std::filesystem;
 
 namespace {
-using namespace cliUpdate;
-using namespace std::chrono_literals;
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
@@ -49,16 +45,6 @@ struct Env {
     }
     ~Env() { SetEnvironmentVariableW(key, saved.empty() ? nullptr : saved.c_str()); }
 };
-bool neverBusy(ProviderKind) {
-    return false;
-}
-bool alwaysBusy(ProviderKind) {
-    return true;
-}
-int busyChecks{};
-bool busyOnSecondCheck(ProviderKind) {
-    return ++busyChecks == 2;
-}
 #endif
 } // namespace
 
@@ -84,16 +70,12 @@ void installPathTests() {
 }
 #endif
 
-void cliVersionTests() {
-    require(parseCliVersion(ProviderKind::Codex, "other output\r\n codex-cli 0.148.0-rc.10+SHA.01 \r\n") ==
-                "0.148.0-rc.10+SHA.01",
-            "Codex version and CRLF");
-    require(parseCliVersion(ProviderKind::Claude, "2.1.4 (Claude Code)\n") == "2.1.4", "Claude version");
-    require(parseCliVersion(ProviderKind::Antigravity, "1.0.1-alpha+build.001") == "1.0.1-alpha+build.001",
-            "agy version");
+void appVersionTests() {
+    using namespace appUpdate;
+    require(validSemVer("0.148.0-rc.10+SHA.01"), "allow semantic version prerelease and build metadata");
     for (const auto* invalid : {"01.2.3", "1.2", "1.2.3.4", "1.2.3-", "1.2.3+", "1.2.3+abc+d", "1.2.3-rc.01",
                                 "1.2.3-rc.", "1.2.3-rc..1", "1.2.3+ab_cd", "1.2.3+meta."})
-        require(!parseCliVersion(ProviderKind::Antigravity, invalid), "reject invalid semantic version");
+        require(!validSemVer(invalid), "reject invalid semantic version");
     const std::string_view inOrder[]{"1.0.0-alpha",
                                      "1.0.0-alpha.1",
                                      "1.0.0-alpha.beta",
@@ -114,123 +96,6 @@ void cliVersionTests() {
             "build metadata does not affect precedence");
 }
 
-void cliProcessTests() {
-    require(matchesProcess(ProviderKind::Codex, L"CODEX.EXE") &&
-                matchesProcess(ProviderKind::Codex, L"codex-x86_64-pc-windows-msvc.exe") &&
-                matchesProcess(ProviderKind::Codex, L"codex-aarch64-pc-windows-msvc.exe"),
-            "Codex native images");
-    require(!matchesProcess(ProviderKind::Codex, L"codex-editor.exe") &&
-                !matchesProcess(ProviderKind::Codex, L"node.exe"),
-            "unrelated processes are not direct matches");
-    require(matchesProcess(ProviderKind::Claude, L"Claude.EXE") &&
-                !matchesProcess(ProviderKind::Claude, L"agy.exe") &&
-                matchesProcess(ProviderKind::Antigravity, L"AGY.exe"),
-            "provider-specific image names");
-    require(matchesCodexNode(LR"(node.exe "C:\Program Files\node_modules\@OpenAI\Codex\bin\codex.js" exec)") &&
-                matchesCodexNode(LR"(node.exe c:/npm/codex.js)") &&
-                matchesCodexNode(LR"(node.exe "codex.js" exec)") && matchesCodexNode(LR"(node.exe "codex" exec)"),
-            "Codex node command lines");
-    require(!matchesCodexNode(LR"(node.exe unrelated-codex.js)") &&
-                !matchesCodexNode(LR"(node.exe server.js codex.json)"),
-            "other node command lines");
-}
-
-void cliScheduleTests() {
-    constexpr int64_t now = 1'800'000'000;
-    CliUpdateSchedule startup(now, 0), recent(now, now - 90), overdue(now, now - interval), future(now, now + 90);
-    require(startup.due() == now + startupDelay && overdue.due() == startup.due() &&
-                future.due() == startup.due() && recent.due() == now + interval - 90 &&
-                startup.targets(now) == Targets{} && startup.targets(startup.due()) == all,
-            "startup, stale and recent updates");
-    Results results;
-    results[0].status = CliUpdateStatus::UpToDate;
-    results[1].status = CliUpdateStatus::UpToDate;
-    results[2].status = CliUpdateStatus::SkippedInUse;
-    auto partial = summarizeCliUpdates(results);
-    require(!partial.allInUse && partial.busy == Targets{false, false, true} &&
-                partial.message == L"Skipped Antigravity (in use) · 2 up to date",
-            "mixed status and pending target");
-    startup.complete(now, true, partial);
-    require(startup.due() == now + retryInterval && startup.fullDue == now + interval &&
-                startup.targets(now + retryInterval) == partial.busy,
-            "only the skipped CLI retries in one hour");
-    results = {};
-    results[2].status = CliUpdateStatus::SkippedInUse;
-    results[1].status = CliUpdateStatus::DesktopManaged;
-    const auto busy = summarizeCliUpdates(results);
-    require(busy.allInUse, "missing and desktop-managed CLIs do not prevent all-in-use status");
-    startup.complete(now + retryInterval, false, busy);
-    require(startup.due() == now + 2 * retryInterval && startup.targets(now + interval) == all,
-            "ongoing busy retry leaves regular cadence intact");
-    results[2] = {CliUpdateStatus::Upgraded, "1.0.0", "1.1.0"};
-    auto upgrade = summarizeCliUpdates(results);
-    require(upgrade.message == L"Updated Antigravity 1.0.0 → 1.1.0" && !upgrade.allInUse,
-            "single upgrade includes versions");
-    startup.complete(now + 2 * retryInterval, false, upgrade);
-    require(startup.due() == now + interval, "successful retry clears busy state");
-    results[2].status = CliUpdateStatus::UpToDate;
-    const auto clean = summarizeCliUpdates(results);
-    require(clean.message == L"CLIs up to date", "clean pass summary");
-    recent.complete(now, true, clean);
-    require(recent.due() == now + interval, "clean full pass schedules next check in twelve hours");
-}
-
-#ifdef _WIN32
-void cliUpdateCommandTests() {
-    Fixture fixture;
-    Env path(L"PATH", fixture.root), local(L"LOCALAPPDATA", fixture.root / L"Local"),
-        roaming(L"APPDATA", fixture.root / L"Roaming"), profile(L"USERPROFILE", fixture.root / L"Profile");
-    constexpr Targets codex{true, false, false}, claude{false, true, false}, agy{false, false, true};
-    fixture.write(L"codex.cmd", "@echo off\r\nif /i not \"%~1\"==\"--version\" exit /b 8\r\n"
-                                "echo checked>codex-read.flag\r\nif exist npm-ran.flag (echo codex-cli 1.1.0) "
-                                "else (echo codex-cli 1.0.0)\r\n");
-    fixture.write(L"node_modules/@openai/codex/bin/codex.js", "synthetic fixture");
-    fixture.write(L"npm.cmd",
-                  "@echo off\r\nif /i not \"%*\"==\"install -g @openai/codex@latest\" exit /b 8\r\n"
-                  "if /i not \"%npm_config_prefix%\"==\"%CD%\" exit /b 9\r\necho updated>npm-ran.flag\r\n");
-    require(run(codex, {}, alwaysBusy)[0].status == CliUpdateStatus::SkippedInUse &&
-                !fs::exists(fixture.root / L"codex-read.flag"),
-            "busy before version launches nothing");
-    busyChecks = 0;
-    require(run(codex, {}, busyOnSecondCheck)[0].status == CliUpdateStatus::SkippedInUse && busyChecks == 2 &&
-                fs::exists(fixture.root / L"codex-read.flag") && !fs::exists(fixture.root / L"npm-ran.flag"),
-            "recheck after version blocks npm");
-    auto updated = run(codex, {}, neverBusy)[0];
-    require(updated.status == CliUpdateStatus::Upgraded && updated.before == "1.0.0" && updated.after == "1.1.0" &&
-                fs::exists(fixture.root / L"npm-ran.flag"),
-            "npm uses launcher directory and expected arguments");
-    fixture.write(L"Local/OpenAI/Codex/bin/codex.exe", "synthetic desktop-managed fixture");
-    fs::remove(fixture.root / L"codex.cmd");
-    require(run(codex, {}, neverBusy)[0].status == CliUpdateStatus::DesktopManaged,
-            "desktop-managed install is excluded");
-    require(run(claude, {}, neverBusy)[1].status == CliUpdateStatus::NotFound, "missing install");
-    fixture.write(L"claude.cmd",
-                  "@echo off\r\nif /i \"%~1\"==\"--version\" (echo 2.1.4 ^(Claude Code^)& exit /b 0)\r\n"
-                  "if /i not \"%~1\"==\"update\" exit /b 8\r\nexit /b 0\r\n");
-    require(run(claude, {}, neverBusy)[1].status == CliUpdateStatus::UpToDate, "unchanged Claude version");
-    fixture.write(
-        L"agy.cmd",
-        "@echo off\r\nif /i \"%~1\"==\"--version\" (echo 1.2.3& exit /b 0)\r\n"
-        "if /i not \"%~1\"==\"update\" exit /b 8\r\necho running>agy-running.flag\r\n:wait\r\ngoto wait\r\n");
-    Results cancelled;
-    CancelSource cancellation;
-    std::jthread worker([&] { cancelled = run(agy, cancellation.token(), neverBusy); });
-    const auto start = std::chrono::steady_clock::now();
-    while (!fs::exists(fixture.root / L"agy-running.flag") && std::chrono::steady_clock::now() - start < 3s)
-        std::this_thread::sleep_for(20ms);
-    require(fs::exists(fixture.root / L"agy-running.flag"), "agy update has started");
-    require(run(agy, {}, neverBusy)[2].status == CliUpdateStatus::SkippedInUse,
-            "provider gate skips a concurrent update");
-    cancellation.requestStop();
-    worker.join();
-    require(cancelled[2].status == CliUpdateStatus::Failed && std::chrono::steady_clock::now() - start < 5s,
-            "cancellation promptly tears down the active CLI job");
-    fixture.write(L"agy.cmd",
-                  "@echo off\r\nif /i \"%~1\"==\"--version\" (echo 1.2.3& exit /b 0)\r\nexit /b 9\r\n");
-    require(run(agy, {}, neverBusy)[2].status == CliUpdateStatus::Failed, "nonzero updater exit is a failure");
-}
-
-#endif
 namespace {
 std::string tag, origin, manifest, payload, finalUrl;
 bool draft, prerelease, includeManifest;
@@ -344,12 +209,12 @@ void macUpdateImages(const Fixture& fixture, const fs::path& target) {
     const auto result = appUpdate::run({}, (fixture.root / "readonly/QuotaGadget.app").wstring(), releaseFixture);
     require(result == Result::NotWritable && downloads == 0, "read-only volume prevents asset downloads and installation");
     AppModel model(AppOptions{(fixture.root / "accounts.json").wstring()});
-    auto task = model.prepareCliUpdate(true, nowEpochSeconds());
+    auto task = model.prepareAppUpdate(true, nowEpochSeconds());
     require(task.has_value(), "manual check for read-only app");
-    task->app = result;
+    task->result = result;
     WorkerResult work = std::move(*task);
     require(!model.acceptWorkerResult(work, nowEpochSeconds()).relaunch &&
-            model.view.cliUpdateStatus == L"Move to Applications to update",
+            model.view.appUpdateStatus == L"Move to Applications to update",
             "show the move-to-Applications guidance without requesting a relaunch");
     require(macFixtureTool(fixture, L"/usr/bin/hdiutil", L"detach readonly").has_value(), "detach the read-only fixture");
     detach.attached = false;
@@ -459,36 +324,27 @@ void appUpdateTests() {
     macUpdateImages(fixture, target);
 #endif
 }
-void cliSettingsTests() {
+void appUpdateSettingsTests() {
     Fixture fixture;
     const auto file = (fixture.root / L"accounts.json").wstring();
-    fixture.write(file, R"({"accounts":[],"autoUpdateClis":true,"future":{"nested":[17,"keep"]}})");
+    require(parseConfigJson(R"({"autoUpdateClis":false})").autoUpdateApp,
+            "legacy CLI preference is independent of the app updater default");
+    require(!parseConfigJson(R"({"autoUpdate":false})").autoUpdateApp,
+            "legacy auto-update opt-out is honored");
+    fixture.write(file, R"({"autoUpdateApp":false,"autoUpdate":true,"future":{"nested":[17,"keep"]}})");
     auto config = loadConfigFile(file);
-    require(config.autoUpdateApp && config.autoUpdateClis && !config.lastAppUpdateUtc && !config.appUpdateRetryUtc,
-            "upgrading legacy settings defaults the app updater to on");
-    fixture.write(file, R"({"autoUpdateApp":false,"autoUpdateClis":true,"autoUpdate":true})");
-    config = loadConfigFile(file);
-    require(config.autoUpdateApp && config.autoUpdateClis, "unified setting takes precedence");
-    fixture.write(file, R"({"autoUpdateClis":false,"future":{"nested":[17,"keep"]}})");
-    config = loadConfigFile(file);
-    require(!config.autoUpdateApp && !config.autoUpdateClis, "legacy opt-out disables both updaters");
+    require(!config.autoUpdateApp && !config.lastAppUpdateUtc && !config.appUpdateRetryUtc,
+            "app preference takes precedence over the legacy auto-update key");
     config.lastAppUpdateUtc = 1'800'000'010;
     config.appUpdateRetryUtc = 1'800'003'600;
-    config.lastCliUpdateUtc = 1'800'000'000;
-    config.cliUpdateRetryUtc = config.lastCliUpdateUtc + retryInterval;
-    config.cliUpdateRetryMask = 4;
     saveConfigFile(file, config);
     config = loadConfigFile(file);
+    const auto saved = Json::parse(readFileBytes(file));
     require(!config.autoUpdateApp && config.lastAppUpdateUtc == 1'800'000'010 && config.appUpdateRetryUtc == 1'800'003'600 &&
-            !config.autoUpdateClis && !Json::parse(readFileBytes(file))["autoUpdate"].flag(true) &&
-            config.lastCliUpdateUtc == 1'800'000'000 &&
-            Json::parse(readFileBytes(file))["future"]["nested"].dump() == R"([17,"keep"])",
-            "persist update settings and preserve an unknown nested key");
-    const CliUpdateSchedule restored(config.lastCliUpdateUtc + 60, config.lastCliUpdateUtc,
-                                     config.cliUpdateRetryUtc, config.cliUpdateRetryMask);
-    require(restored.due() == config.lastCliUpdateUtc + retryInterval &&
-                restored.targets(restored.due()) == Targets{false, false, true},
-            "mixed pass retry survives a restart");
+            !saved["autoUpdate"].flag(true) && !saved["autoUpdateApp"].flag(true) &&
+            saved["future"]["nested"].dump() == R"([17,"keep"])", "app preferences survive a reload");
+    for (auto key : {"autoUpdateClis", "lastCliUpdateUtc", "cliUpdateRetryUtc", "cliUpdateRetryMask"})
+        require(!saved.contains(key), "saving app settings does not introduce legacy CLI keys");
     auto hasAction = [](const Layout& layout, Action action) {
         return std::any_of(layout.regions.begin(), layout.regions.end(),
                            [&](const Region& item) { return item.hit.action == action; });
@@ -501,10 +357,10 @@ void cliSettingsTests() {
             return !item.wrap && item.text == text;
         });
     };
-    for (const auto* removed : {L"Accounts", L"Add account", L"Preferences", L"Updates", L"Auto-update app", L"Auto-update CLIs"})
+    for (const auto* removed : {L"Accounts", L"Add account", L"Preferences", L"Updates", L"Auto-update app"})
         require(!label(removed), "redundant Settings labels removed");
     require(label(L"No accounts") && label(L"Auto-update") && label(appVersionWide) && label(L"Check") &&
-            hasAction(layout, Action::AutoUpdateClis) && hasAction(layout, Action::UpdateClis),
+            hasAction(layout, Action::AutoUpdateApp) && hasAction(layout, Action::UpdateApp),
             "manual check works with auto off");
     const auto control = [&](Action action) {
         const auto region = std::find_if(layout.regions.begin(), layout.regions.end(),
@@ -512,13 +368,13 @@ void cliSettingsTests() {
         require(region != layout.regions.end(), "settings control exists");
         return region->rect;
     };
-    for (auto action : {Action::AutoUpdateClis, Action::UpdateClis}) {
+    for (auto action : {Action::AutoUpdateApp, Action::UpdateApp}) {
         const auto r = control(action);
         require(layout.hit(r.x + r.w / 2, r.y + r.h / 2).action == action, "Updates control responds at its center");
     }
-    const auto autoRow = control(Action::AutoUpdateClis);
+    const auto autoRow = control(Action::AutoUpdateApp);
     const auto preference = control(Action::ToggleStartup);
-    const auto update = control(Action::UpdateClis);
+    const auto update = control(Action::UpdateApp);
     require(autoRow.y == preference.y + preference.h && control(Action::ThemeAuto).y < preference.y &&
             update.x > 16 && update.h == 24 && update.y == control(Action::Quit).y,
             "Theme precedes grouped preferences; version and Quit share the footer");
@@ -528,20 +384,23 @@ void cliSettingsTests() {
                 return item.text == view.status && item.rect.w >= 240;
             }) && !hasAction(layout, Action::Cancel), "finished sign-in or save errors use the full status row");
     view.status.clear();
-    view.updatingClis = true;
+    view.updatingApp = true;
     layout = makeLayout(config, view);
     require(label(L"Check"), "background check does not announce itself");
     view.manualUpdateFeedback = true;
     layout = makeLayout(config, view);
-    require(!hasAction(layout, Action::UpdateClis) && label(L"Checking…"), "cannot re-check while busy");
-    view.updatingClis = false;
-    view.cliUpdateStatus = L"CLIs up to date";
+    require(!hasAction(layout, Action::UpdateApp) && label(L"Checking…"), "cannot re-check while busy");
+    view.updatingApp = false;
+    view.appUpdateStatus = L"Up to date";
     layout = makeLayout(config, view);
-    require(hasAction(layout, Action::UpdateClis) && label(L"✓ Up to date"), "can re-check after a result");
-    view.cliUpdateStatus = L"Updated Codex 1 → 2";
+    require(hasAction(layout, Action::UpdateApp) && label(L"✓ Up to date"), "can re-check after a result");
+    view.appUpdateStatus = L"Updated · Restarting…";
     layout = makeLayout(config, view);
-    require(label(L"✓ Updated"), "manual upgrade result");
-    view.cliUpdateStatus = L"App check failed";
+    require(label(L"Updated · Restarting…"), "manual install shows restart feedback");
+    view.appUpdateStatus = L"Updated · Reopen app";
+    layout = makeLayout(config, view);
+    require(label(L"✓ Updated"), "manual install with a relaunch failure retains update feedback");
+    view.appUpdateStatus = L"App check failed";
     layout = makeLayout(config, view);
     require(label(L"Retry"), "action needed");
     view.setFace(Face::Gadget);
@@ -552,19 +411,19 @@ void cliSettingsTests() {
     options.isolated = true;
     AppModel isolated(std::move(options));
     isolated.view.face = Face::Settings;
-    isolated.config.autoUpdateApp = isolated.config.autoUpdateClis = true;
+    isolated.config.autoUpdateApp = true;
     layout = makeLayout(isolated.config, isolated.view);
-    require(!isolated.prepareCliUpdate(true, isolated.nextUpdateDue()) &&
-            !isolated.prepareCliUpdate(false, isolated.nextUpdateDue()) &&
-            layout.hit(update.x + update.w / 2, update.y + update.h / 2).action != Action::UpdateClis &&
+    require(!isolated.prepareAppUpdate(true, isolated.appDue) &&
+            !isolated.prepareAppUpdate(false, isolated.appDue) &&
+            layout.hit(update.x + update.w / 2, update.y + update.h / 2).action != Action::UpdateApp &&
             label(appVersionWide),
             "isolated mode prevents manual and automatic update work");
     view.face = Face::Gadget;
     for (bool compact : {false, true}) {
         config.compact = compact;
         layout = makeLayout(config, view);
-        require(!hasAction(layout, Action::AutoUpdateClis) && !hasAction(layout, Action::UpdateClis),
-                "Radial modes have no CLI update controls");
+        require(!hasAction(layout, Action::AutoUpdateApp) && !hasAction(layout, Action::UpdateApp),
+                "Radial modes have no app update controls");
     }
 }
 

@@ -4,17 +4,14 @@
 #include <cerrno>
 #include <climits>
 #include <csignal>
-#include <cstring>
 #include <crt_externs.h>
 #include <exception>
 #include <fcntl.h>
-#include <libproc.h>
 #include <map>
 #include <poll.h>
 #include <ranges>
 #include <spawn.h>
 #include <string_view>
-#include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -93,10 +90,9 @@ struct Spawn {
 struct Child {
     pid_t pid{};
     bool reaped{};
-    bool completed{};
     ~Child() {
         if (!pid) return;
-        if (!completed) kill(-pid, SIGKILL);
+        kill(-pid, SIGKILL);
         if (!reaped) while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
     }
 };
@@ -131,37 +127,6 @@ bool consumeReplies(std::string& bytes, int& expected, const RpcHandshake& rpc, 
     }
     bytes.erase(0, begin);
     return true;
-}
-
-bool nodeInUse(pid_t pid, ProviderKind provider) {
-    int argsMax{};
-    size_t size = sizeof(argsMax);
-    int maximum[]{CTL_KERN, KERN_ARGMAX};
-    if (sysctl(maximum, 2, &argsMax, &size, nullptr, 0) || argsMax <= 0) return true;
-    std::vector<char> bytes(static_cast<size_t>(argsMax));
-    // Darwin supplies a process image. Inspect only its Node executable and script, and clear the buffer.
-    struct Clear {
-        std::vector<char>& bytes;
-        ~Clear() { std::fill_n(static_cast<volatile char*>(bytes.data()), bytes.size(), 0); }
-    } clear{bytes};
-    size = bytes.size();
-    int key[]{CTL_KERN, KERN_PROCARGS2, pid};
-    if (sysctl(key, 3, bytes.data(), &size, nullptr, 0)) return errno != ESRCH;
-    if (size < sizeof(int)) return true;
-    int argc{};
-    memcpy(&argc, bytes.data(), sizeof(argc));
-    if (argc < 2) return false;
-    size_t pos = sizeof(argc);
-    while (pos < size && bytes[pos]) ++pos; // Kernel's executable path, followed by alignment padding.
-    while (pos < size && !bytes[pos]) ++pos;
-    while (pos < size && bytes[pos]) ++pos; // argv[0] is the Node interpreter.
-    if (pos >= size || ++pos >= size) return false;
-    const std::string_view script(bytes.data() + pos, strnlen(bytes.data() + pos, size - pos));
-    if (script.empty() || script.starts_with('-')) return false;
-    if (provider == ProviderKind::Codex) return matchesCodexNode(utf8ToWide(script));
-    if (provider == ProviderKind::Claude)
-        return script.find("@anthropic-ai/claude-code/") != script.npos || script.ends_with("/claude");
-    return script.ends_with("/agy");
 }
 } // namespace
 
@@ -208,7 +173,6 @@ std::optional<std::string> runHiddenProcess(const std::wstring& cli, ProcessMode
         outgoing += '\n';
     } else input.closeEnd(1);
     int expected = 1, status{};
-    const bool update = mode == ProcessMode::Update || mode == ProcessMode::Version;
     while (!stop.stop_requested()) {
         const auto now = steadyMillis();
         if (now >= deadline) return {};
@@ -231,9 +195,9 @@ std::optional<std::string> runHiddenProcess(const std::wstring& cli, ProcessMode
             if (n < 0 && errno != EAGAIN && errno != EINTR) return {};
             if (n == 0) output.closeEnd(0);
             if (n > 0) {
-                if (rpc || mode == ProcessMode::Usage || mode == ProcessMode::Version) {
+                if (rpc || mode == ProcessMode::Usage) {
                     bytes.append(chunk, static_cast<size_t>(n));
-                    if (bytes.size() > (mode == ProcessMode::Version ? 4096u : 4u * 1024 * 1024)) return {};
+                    if (bytes.size() > 4u * 1024 * 1024) return {};
                 }
                 if (rpc) {
                     std::optional<std::string> result;
@@ -250,13 +214,11 @@ std::optional<std::string> runHiddenProcess(const std::wstring& cli, ProcessMode
         }
         if (!child.reaped) continue;
         if (rpc || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return {};
-        if (update && (kill(-pid, 0) == 0 || errno == EPERM)) continue;
-        // A descendant may have written its last bytes between poll and the wait/group check.
+        // A descendant may have written its last bytes between poll and waitpid.
         if (output.end[0] >= 0) {
             pollfd ready{output.end[0], POLLIN, 0};
             if (poll(&ready, 1, 0) > 0 && (ready.revents & POLLIN)) continue;
         }
-        child.completed = update;
         return bytes;
     }
     return {};
@@ -266,35 +228,4 @@ bool liveProcess(int64_t pid) {
     return pid > 0 && pid <= INT_MAX && (kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM);
 }
 
-bool matchesProcess(ProviderKind provider, std::wstring_view image) {
-    const auto name = fileName(image);
-    if (provider == ProviderKind::Claude) {
-        if (name == L"claude") return true;
-        if (!image.starts_with(L'/') || name.empty() || name.front() < L'0' || name.front() > L'9') return false;
-        const auto home = environment(L"HOME");
-        if (!home.starts_with(L'/')) return false;
-        return equalPath(parentPath(image), joinPath(home, L".local/share/claude/versions")) ||
-               equalPath(image, joinPath(home, L".local/bin/claude"));
-    }
-    if (provider == ProviderKind::Antigravity) return name == L"agy";
-    return name == L"codex" || name == L"codex-aarch64-apple-darwin" || name == L"codex-x86_64-apple-darwin";
-}
-bool isProviderCliInUse(ProviderKind provider) {
-    const auto count = proc_listallpids(nullptr, 0);
-    if (count <= 0) return true;
-    std::vector<pid_t> pids(static_cast<size_t>(count) + 128);
-    const auto total = proc_listallpids(pids.data(), static_cast<int>(pids.size() * sizeof(pid_t)));
-    if (total <= 0 || static_cast<size_t>(total) >= pids.size()) return true;
-    for (int i = 0; i < total; ++i) {
-        const auto pid = pids[i];
-        if (pid <= 0 || pid == getpid()) continue;
-        char image[PROC_PIDPATHINFO_MAXSIZE]{};
-        if (proc_pidpath(pid, image, sizeof(image)) <= 0 && proc_name(pid, image, sizeof(image)) <= 0) continue;
-        const std::string_view path(image);
-        const auto name = path.substr(path.find_last_of('/') + 1);
-        if (name == "node" && nodeInUse(pid, provider)) return true;
-        if (matchesProcess(provider, utf8ToWide(path))) return true;
-    }
-    return false;
-}
 } // namespace qg

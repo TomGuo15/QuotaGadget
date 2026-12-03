@@ -27,7 +27,7 @@ private:
     static constexpr UINT_PTR clockTimer = 2;
     static constexpr UINT_PTR spinTimer = 3;
     static constexpr UINT_PTR reorderTimer = 4;
-    static constexpr UINT_PTR cliTimer = 5;
+    static constexpr UINT_PTR appUpdateTimer = 5;
     static constexpr UINT_PTR hoverTimer = 6;
 
     AppModel model;
@@ -82,8 +82,8 @@ private:
     void releasePointer();
     void fetch(const AccountSpec&, bool manual);
     void refresh(bool manual);
-    void scheduleClis();
-    void updateClis(bool manual);
+    void scheduleAppUpdate();
+    void checkAppUpdate(bool manual);
     void done(LPARAM);
     LRESULT message(UINT, WPARAM, LPARAM);
     static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM) noexcept;

@@ -127,9 +127,6 @@ SrwLockGuard::SrwLockGuard(SrwLock& lock, CancelToken stop) noexcept {
         if (stop.wait(25)) return;
     }
 }
-SrwLockGuard::SrwLockGuard(SrwLock& lock, std::try_to_lock_t) noexcept {
-    if (lock.lock.try_lock()) owner = &lock;
-}
 SrwLockGuard::~SrwLockGuard() { if (owner) owner->lock.unlock(); }
 
 bool equalPath(std::wstring_view left, std::wstring_view right) {

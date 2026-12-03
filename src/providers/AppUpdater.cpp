@@ -50,8 +50,8 @@ Result run(CancelToken stop, const std::wstring& target, decltype(&httpsGetRaw) 
     }
     std::string_view version(tag);
     if (version.starts_with('v') || version.starts_with('V')) version.remove_prefix(1);
-    if (!cliUpdate::validSemVer(version)) return Result::Failed;
-    if (cliUpdate::compareSemVer(version, appVersion) <= 0) return Result::Current;
+    if (!validSemVer(version)) return Result::Failed;
+    if (compareSemVer(version, appVersion) <= 0) return Result::Current;
     const auto base = "https://github.com/TomGuo15/QuotaGadget/releases/download/" + tag + "/";
     const auto sums = base + "SHA256SUMS.txt", asset = base + std::string(assetName);
     if (release.status == 200 && (!hasAsset(release.data, "SHA256SUMS.txt", sums) ||

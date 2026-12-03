@@ -1,9 +1,9 @@
 #include "ProviderCommon.h"
 #include <exception>
 
-namespace qg {
+namespace qg::provider {
 
-AccountQuota provider::historySample(const Json& history, int64_t now) {
+AccountQuota historySample(const Json& history, int64_t now) {
     const auto v = integer(history["version"], 2);
     const Json* sample = nullptr;
     double newest = -1;
@@ -28,7 +28,8 @@ AccountQuota provider::historySample(const Json& history, int64_t now) {
     }
     return q;
 }
-std::vector<std::wstring> provider::claudeDesktopDirs() {
+namespace {
+std::vector<std::wstring> claudeDesktopDirs() {
     std::vector<std::wstring> dirs;
 #ifdef __APPLE__
     auto standard = under(L"HOME", L"Library/Application Support/Claude");
@@ -58,8 +59,9 @@ std::vector<std::wstring> provider::claudeDesktopDirs() {
 #endif
     return dirs;
 }
+} // namespace
 
-bool provider::hasClaudeDesktop() {
+bool hasClaudeDesktop() {
     for (const auto& dir : claudeDesktopDirs()) {
         for (const auto marker : {L"plan-usage-history.json", L"config.json", L"claude_desktop_config.json"}) {
             const auto path = joinPath(dir, marker);
@@ -69,7 +71,7 @@ bool provider::hasClaudeDesktop() {
     return false;
 }
 
-AccountQuota provider::claudeDesktopHistory(CancelToken stop) {
+AccountQuota claudeDesktopHistory(CancelToken stop) {
     auto best = failed("Open Claude Desktop to refresh");
     for (const auto& dir : claudeDesktopDirs()) {
         if (stop.stop_requested()) break;
@@ -84,32 +86,4 @@ AccountQuota provider::claudeDesktopHistory(CancelToken stop) {
     return best;
 }
 
-std::wstring provider::findDesktopClaude() {
-    std::wstring latestPath;
-    uint64_t latest = 0;
-    const auto search = [&](const auto& self, const std::wstring& dir, int depth) -> void {
-        visitDirectory(dir, [&](const DirectoryEntry& entry) {
-            if (entry.reparsePoint) return;
-            const auto path = joinPath(dir, entry.name);
-            if (entry.directory) {
-                if (depth < 4) self(self, path, depth + 1);
-                return;
-            }
-            if (entry.modified < latest) return;
-#ifdef __APPLE__
-            if (entry.name != L"claude" || !isExecutable(path)) return;
-#else
-            if (!equalPath(entry.name, L"claude.exe")) return;
-#endif
-            latest = entry.modified;
-            latestPath = path;
-        });
-    };
-    for (const auto& dir : claudeDesktopDirs()) {
-        const auto root = joinPath(dir, L"claude-code");
-        if (isSafeIsolatedPath(root)) search(search, root, 0);
-    }
-    return latestPath;
-}
-
-} // namespace qg
+} // namespace qg::provider

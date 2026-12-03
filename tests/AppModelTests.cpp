@@ -1,3 +1,4 @@
+#include "core/Scheduler.h"
 #include "ui/AppModel.h"
 #include <algorithm>
 #include <stdexcept>
@@ -142,8 +143,8 @@ void accountChanges() {
           "failed insert leaves no in-memory row");
     check(!model.toggleSetting(model.config.compact) && !model.config.compact && !model.view.status.empty(),
           "failed setting save restores the previous value and reports the failure");
-    check(!model.toggleAutoUpdate() && model.config.autoUpdateApp && model.config.autoUpdateClis,
-          "failed auto-update preference save restores both updaters");
+    check(!model.toggleSetting(model.config.autoUpdateApp) && model.config.autoUpdateApp,
+          "failed auto-update preference save restores the app preference");
     static std::vector<bool> startupRequests;
     startupRequests.clear();
     const auto setStartup = [](bool enable) {
@@ -187,12 +188,12 @@ void opacityGesture() {
     check(model.config.opacity == 100 && !model.view.status.empty(), "failed save reverts the live preview");
 }
 
-void signInAndCliUpdates() {
+void signIn() {
     Fixture f;
     f.options.isolated = true;
     AppModel isolated(f.options);
     check(!isolated.prepareAddAccount(ProviderKind::Codex) && !isolated.view.signingIn &&
-              !isolated.prepareCliUpdate(true, 100) && !isolated.view.updatingClis,
+              !isolated.prepareAppUpdate(true, 100) && !isolated.view.updatingApp,
           "isolated mode suppresses sign-in and manual updates");
     f.options.isolated = false;
     AppModel model(f.options);
@@ -217,48 +218,61 @@ void signInAndCliUpdates() {
     std::get<AddAccountResult>(work).success = true;
     check(model.acceptWorkerResult(work, 102).fetch.size() == 1 && !model.prepareAddAccount(ProviderKind::Claude),
           "adding Claude fetches once and prevents a second Claude account");
+}
 
-    check(model.toggleAutoUpdate() && !model.config.autoUpdateApp && !model.config.autoUpdateClis,
-          "one toggle disables both automatic checks");
-    const auto now = model.cliSchedule.fullDue;
-    check(!model.prepareCliUpdate(false, now), "disabled automatic check stays idle when due");
-    auto update = model.prepareCliUpdate(true, now);
-    check(update && update->checkApp && update->fullPass && update->targets == cliUpdate::all && model.view.updatingClis && model.view.manualUpdateFeedback &&
-              !model.prepareCliUpdate(true, now),
-          "manual update covers every CLI and prevents overlapping checks");
-    update->success = true;
-    update->app = appUpdate::Result::Current;
-    update->summary.busy[1] = true;
-    update->summary.message = L"One CLI is busy";
-    work = std::move(*update);
-    model.acceptWorkerResult(work, now);
-    const auto saved = loadConfigFile(f.options.config);
-    check(!model.view.updatingClis && model.view.cliUpdateStatus == L"One CLI is busy" &&
-              saved.lastAppUpdateUtc == now && saved.lastCliUpdateUtc == now && saved.cliUpdateRetryMask == 2 &&
-              saved.cliUpdateRetryUtc == now + cliUpdate::retryInterval,
-          "completion persists successful check time and the busy provider retry");
-    check(model.toggleAutoUpdate() && model.config.autoUpdateApp && model.config.autoUpdateClis,
-          "one toggle re-enables both automatic checks");
-    check(!model.prepareCliUpdate(false, saved.cliUpdateRetryUtc - 1), "busy retry waits until its deadline");
-    const auto due = model.prepareCliUpdate(false, saved.cliUpdateRetryUtc);
-    check(due && !model.view.manualUpdateFeedback && !due->fullPass && due->targets == cliUpdate::Targets{false, true, false},
-          "only the busy provider is checked on retry");
-    work = *due;
-    model.acceptWorkerResult(work, saved.cliUpdateRetryUtc);
-    model.appDue = saved.cliUpdateRetryUtc + 1; // App deadline before the next CLI retry.
-    auto app = model.prepareCliUpdate(false, model.appDue);
-    check(app && app->checkApp && app->targets == cliUpdate::Targets{}, "app-only automatic check");
+void appUpdates() {
+    using namespace appUpdate;
+    const auto now = nowEpochSeconds();
+    for (const auto last : {int64_t{0}, now - interval, now + 90})
+        check(initialDue(now, last, 0) == now + 10, "a first, overdue or future-dated check starts after ten seconds");
+    check(initialDue(now, now - 90, 0) == now - 90 + 12 * 3600, "recent checks retain the twelve-hour deadline");
+    check(initialDue(now, now, now + 120) == now + 120 &&
+          initialDue(now, now, now - 60) == now + 10 &&
+          initialDue(now, now, now + 7200) == now + 3600, "startup bounds the persisted retry deadline");
+
+    Fixture f;
+    AppModel model(f.options);
+    check(model.toggleSetting(model.config.autoUpdateApp) && !model.config.autoUpdateApp,
+          "toggle disables automatic app checks");
+    check(!model.prepareAppUpdate(false, model.appDue), "disabled automatic check stays idle when due");
+    auto manual = model.prepareAppUpdate(true, now);
+    check(manual && model.view.updatingApp && model.view.manualUpdateFeedback &&
+          !model.prepareAppUpdate(true, now), "manual check bypasses the preference and prevents overlap");
+    manual->result = Result::Current;
+    WorkerResult work = *manual;
+    check(!model.acceptWorkerResult(work, now).relaunch && !model.view.updatingApp &&
+          model.view.appUpdateStatus == L"Up to date" && model.appDue == now + interval &&
+          loadConfigFile(f.options.config).lastAppUpdateUtc == now, "current release persists the next normal check");
+    check(model.toggleSetting(model.config.autoUpdateApp) && model.config.autoUpdateApp &&
+          !model.prepareAppUpdate(false, model.appDue - 1), "automatic checks resume at the scheduled time");
     const auto failedAt = model.appDue;
-    work = *app;
-    check(!model.acceptWorkerResult(work, failedAt).relaunch && model.appDue == failedAt + cliUpdate::retryInterval &&
-          loadConfigFile(f.options.config).appUpdateRetryUtc == model.appDue, "transient app failure retries in one hour");
-    update = model.prepareCliUpdate(true, model.appDue);
-    update->app = appUpdate::Result::Installed;
-    work = *update;
-    const auto restartedAt = model.appDue;
-    check(model.acceptWorkerResult(work, restartedAt).relaunch && model.config.lastCliUpdateUtc == now &&
-          model.config.lastAppUpdateUtc == restartedAt && !model.config.appUpdateRetryUtc,
-          "verified replacement relaunches without advancing CLI schedule");
+    auto background = model.prepareAppUpdate(false, failedAt);
+    check(background && !model.view.manualUpdateFeedback, "due automatic checks run in the background");
+    work = *background;
+    check(!model.acceptWorkerResult(work, failedAt).relaunch && model.view.appUpdateStatus == L"App check failed" &&
+          model.appDue == failedAt + retryInterval && model.config.lastAppUpdateUtc == now &&
+          loadConfigFile(f.options.config).appUpdateRetryUtc == model.appDue,
+          "transient failure schedules a retry in one hour and retains the last successful check");
+    check(!model.prepareAppUpdate(false, model.appDue - 1), "failed checks wait until the retry deadline");
+    const auto retriedAt = model.appDue;
+    auto retry = model.prepareAppUpdate(false, retriedAt);
+    check(retry.has_value(), "failed check retries on its deadline");
+    retry->result = Result::NotWritable;
+    work = *retry;
+#ifdef _WIN32
+    constexpr auto guidance = L"Run installer to update";
+#else
+    constexpr auto guidance = L"Move to Applications to update";
+#endif
+    check(!model.acceptWorkerResult(work, retriedAt).relaunch && model.view.appUpdateStatus == guidance &&
+          model.appDue == retriedAt + interval && !model.config.appUpdateRetryUtc,
+          "read-only install returns platform guidance and resumes the normal schedule");
+    manual = model.prepareAppUpdate(true, retriedAt);
+    check(manual.has_value(), "manual check can immediately follow an automatic one");
+    manual->result = Result::Installed;
+    work = *manual;
+    check(model.acceptWorkerResult(work, retriedAt).relaunch && model.view.appUpdateStatus == L"Updated · Restarting…" &&
+          model.config.lastAppUpdateUtc == retriedAt, "successful install saves the check and requests relaunch");
 }
 } // namespace
 
@@ -267,6 +281,7 @@ void appModelTests() {
     mergeFetches();
     accountChanges();
     opacityGesture();
-    signInAndCliUpdates();
+    signIn();
+    appUpdates();
 }
 } // namespace qg::test

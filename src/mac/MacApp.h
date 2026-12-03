@@ -21,7 +21,7 @@ struct MacJob {
     NSStatusItem *statusItem;
     GadgetView *card, *bar;
     NSPanel *cardPanel, *barPanel, *tooltip, *menuPanel;
-    NSTimer *timer, *animation;
+    NSTimer *timer, *appUpdateTimer, *animation;
 }
 - (void)setNeedsThemeUpdate;
 - (void)arrange;
@@ -38,5 +38,6 @@ struct MacJob {
 - (void)startJob:(qg::WorkerResult)work;
 - (void)refresh:(BOOL)manual;
 - (void)add:(qg::ProviderKind)provider;
-- (void)updateClis:(BOOL)manual;
+- (void)scheduleAppUpdate;
+- (void)checkAppUpdate:(BOOL)manual;
 @end

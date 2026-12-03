@@ -25,8 +25,8 @@ enum class Action {
     ThemeDark,
     ThemeLight,
     SetOpacity,
-    AutoUpdateClis,
-    UpdateClis,
+    AutoUpdateApp,
+    UpdateApp,
     Hide,
     Show,
     Quit,
@@ -53,8 +53,8 @@ struct View {
     std::optional<AccountSpec> resetting;
     bool manualUpdateFeedback = false;
     std::wstring status;
-    std::wstring cliUpdateStatus;
-    bool updatingClis = false, cliUpdateAvailable = true;
+    std::wstring appUpdateStatus;
+    bool updatingApp = false, appUpdateAvailable = true;
     ReorderState reorder;
     float spin = 0, scroll = 0, maxHeight = 960, maxWidth = 1920;
     int64_t now = 0;

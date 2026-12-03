@@ -249,25 +249,14 @@ constexpr auto tierArgs = L"acp --log-file NUL --include-default-customizations=
 constexpr auto homeVariable = L"USERPROFILE";
 #endif
 
+// fetchQuota holds the Antigravity provider gate throughout the lookup.
 struct TierCache {
-    SrwLock gate;
     int64_t next{};
     std::string email;
     std::string tier;
-    unsigned generation{};
-    void invalidate() {
-        SrwLockGuard lock(gate);
-        next = 0;
-        tier.clear();
-        ++generation;
-    }
 };
 TierCache tierCache;
 } // namespace
-
-void provider::invalidateAntigravityTier() {
-    tierCache.invalidate();
-}
 
 bool provider::authenticateAntigravity(const std::wstring& cli, const std::wstring& home, CancelToken stop) {
     if (!isSafeIsolatedPath(home)) return false;
@@ -305,20 +294,14 @@ AccountQuota provider::fetchAntigravity(bool manual, CancelToken stop, int64_t (
     auto q = provider::parseUsage(ProviderKind::Antigravity, Json::parse(usage));
     const auto& email = q.email;
     if (!q.error.empty()) return q;
-    unsigned generation;
-    {
-        SrwLockGuard lock(tierCache.gate);
-        if (email.empty() || email != tierCache.email) {
-            tierCache.email = email;
-            tierCache.tier.clear();
-            tierCache.next = 0;
-            ++tierCache.generation;
-        }
-        if (!manual && epoch() < tierCache.next) {
-            q.tier = tierCache.tier;
-            return q;
-        }
-        generation = tierCache.generation;
+    if (email.empty() || email != tierCache.email) {
+        tierCache.email = email;
+        tierCache.tier.clear();
+        tierCache.next = 0;
+    }
+    if (!manual && epoch() < tierCache.next) {
+        q.tier = tierCache.tier;
+        return q;
     }
     std::optional<std::string> tier;
     try {
@@ -329,14 +312,9 @@ AccountQuota provider::fetchAntigravity(bool manual, CancelToken stop, int64_t (
         }
     } catch (const std::exception&) {
     }
-    {
-        SrwLockGuard lock(tierCache.gate);
-        if (generation == tierCache.generation) {
-            tierCache.next = tier ? epoch() + 21600 : 0;
-            if (tier) tierCache.tier = std::move(*tier);
-        }
-        if (email == tierCache.email) q.tier = tierCache.tier;
-    }
+    tierCache.next = tier ? epoch() + 21600 : 0;
+    if (tier) tierCache.tier = std::move(*tier);
+    q.tier = tierCache.tier;
     return q;
 }
 

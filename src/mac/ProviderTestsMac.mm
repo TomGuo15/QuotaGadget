@@ -1,4 +1,3 @@
-#include "providers/CliUpdater.h"
 #include "../../tests/ProviderFixtures.h"
 #include <algorithm>
 #include <arpa/inet.h>
@@ -91,11 +90,9 @@ void testClaudeDesktop(const std::wstring& root) {
             "reject Claude at the OAuth entry point and preserve its legacy file");
 }
 
-void testExecutables(const std::wstring& root, const std::wstring& bin) {
+void testCodexCli(const std::wstring& root, const std::wstring& bin) {
     const auto codex = joinPath(bin, L"codex");
-    const auto npm = joinPath(bin, L"npm");
-    const auto package = joinPath(root, L"lib/node_modules/@openai/codex/bin/codex.js");
-    script(package, R"sh(
+    script(codex, R"sh(
 file_store=0
 if [ "$1" = '-c' ]; then
     [ "$2" = 'cli_auth_credentials_store=file' ]
@@ -103,8 +100,6 @@ if [ "$1" = '-c' ]; then
     shift 2
 fi
 case "$1" in
-    --version)
-        if [ -e updated ]; then echo 'codex-cli 1.1.0'; else echo 'codex-cli 1.0.0'; fi ;;
     app-server)
         [ "$*" = 'app-server --listen stdio://' ] && [ "$CODEX_HOME" = "$PWD" ] || exit 1
         [ -z "${OPENAI_API_KEY-}" ] && [ -z "${CODEX_API_KEY-}" ] || exit 1
@@ -133,30 +128,13 @@ case "$1" in
     *) exit 1 ;;
 esac
 )sh");
-    script(npm, R"sh(
-[ "$*" = 'install -g @openai/codex@latest' ]
-[ "$npm_config_prefix/bin" = "$PWD" ]
-: > updated
-)sh");
-    require(symlink(wideToUtf8(package).c_str(), wideToUtf8(codex).c_str()) == 0, "create fixture npm launcher");
-    require(provider::findProviderCli(ProviderKind::Codex) == codex && provider::findExecutableOnPath(L"npm") == npm,
-            "discover fixture launchers on PATH");
-    const auto updated = cliUpdate::run({true, false, false}, {}, [](ProviderKind) { return false; })[0];
-    require(updated.status == cliUpdate::CliUpdateStatus::Upgraded && updated.before == "1.0.0" &&
-                updated.after == "1.1.0", "update a synthetic npm install within its own prefix");
+    require(provider::findProviderCli(ProviderKind::Codex) == codex, "discover fixture Codex CLI on PATH");
     const AccountSpec account{ProviderKind::Codex, joinPath(root, L"profiles/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")};
     writeFileAtomic(joinPath(account.profileDir, L"auth.json"), R"({"tokens":{"account_id":"acct_fixture"}})");
     const auto quota = provider::fetchCodexCli(account, root, {});
     require(quota && quota->windows.size() == 1 && quota->windows[0].usedPercent == 42,
             "isolated Codex app-server pipe handshake");
     codexResetTests(root, account, codex);
-    const auto installs = joinPath(root, L"Library/Application Support/Claude/claude-code");
-    script(joinPath(installs, L"a/b/c/d/e/claude"), "exit 1\n");
-    require(provider::findDesktopClaude().empty(), "ignore a Desktop installation below the depth limit");
-    const auto claude = joinPath(installs, L"a/b/c/d/claude");
-    script(claude, "exit 1\n");
-    require(provider::findDesktopClaude() == claude && provider::desktopManaged(claude),
-            "recognize a Desktop installation at the depth limit");
 }
 
 void testAntigravityDesktop(const std::wstring& root) {
@@ -275,7 +253,7 @@ void macProviderTests() {
     testClaudeDesktop(fixture.root);
     testAntigravityDesktop(fixture.root);
     testLiveDaemon(fixture.root);
-    testExecutables(fixture.root, bin);
+    testCodexCli(fixture.root, bin);
     require(sameAccountEmail("Fixture@EXAMPLE.org", "fixture@example.org") && !sameAccountEmail("", "") &&
                 !sameAccountEmail("fixture@a", "fixture@ab"), "ASCII account equality");
 }

@@ -9,7 +9,7 @@ void GadgetWindow::close() {
     if (closing) return;
     closing = true;
     settings.stopReorder();
-    for (UINT_PTR id : {pollTimer, clockTimer, spinTimer, cliTimer}) KillTimer(hwnd, id);
+    for (UINT_PTR id : {pollTimer, clockTimer, spinTimer, appUpdateTimer}) KillTimer(hwnd, id);
     jobs.cancelAll();
     menu.hide();
     clearTip();
@@ -52,8 +52,8 @@ LRESULT GadgetWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
         if (closing) return 0;
         if (wp == pollTimer)
             refresh(false);
-        else if (wp == cliTimer)
-            updateClis(false);
+        else if (wp == appUpdateTimer)
+            checkAppUpdate(false);
         else if (wp == reorderTimer && animating)
             settings.animationFrame(steadyMillis());
         else if (wp == spinTimer) {
@@ -281,7 +281,7 @@ bool GadgetWindow::open(HINSTANCE module, const wchar_t* windowClass) {
     UpdateWindow(hwnd);
     SetTimer(hwnd, pollTimer, 300000, nullptr);
     SetTimer(hwnd, clockTimer, 30000, nullptr);
-    scheduleClis();
+    scheduleAppUpdate();
     PostMessageW(hwnd, initialRefresh, 0, 0);
     return true;
 }

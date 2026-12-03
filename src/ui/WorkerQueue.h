@@ -3,6 +3,7 @@
 #include "WorkerTask.h"
 #include "platform/Handles.h"
 #include <list>
+#include <optional>
 
 namespace qg {
 

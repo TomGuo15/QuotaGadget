@@ -93,15 +93,9 @@ AppConfig parseConfigJson(std::string_view text) {
     const double opacity = root["opacity"].number(c.opacity);
     c.opacity = static_cast<int>(std::lround(std::clamp(opacity, 0.0, 100.0)));
     c.hidden = root["hidden"].flag();
-    c.autoUpdateApp = c.autoUpdateClis = root["autoUpdate"].flag(
-        root["autoUpdateApp"].flag(true) && root["autoUpdateClis"].flag(true));
+    c.autoUpdateApp = root["autoUpdateApp"].flag(root["autoUpdate"].flag(true));
     c.lastAppUpdateUtc = parseIsoTimestamp(root["lastAppUpdateUtc"].stringView());
     c.appUpdateRetryUtc = parseIsoTimestamp(root["appUpdateRetryUtc"].stringView());
-    c.lastCliUpdateUtc = parseIsoTimestamp(root["lastCliUpdateUtc"].stringView());
-    c.cliUpdateRetryUtc = parseIsoTimestamp(root["cliUpdateRetryUtc"].stringView());
-    const auto mask = root["cliUpdateRetryMask"].number();
-    if (mask >= 1 && mask <= 7 && mask == static_cast<unsigned>(mask))
-        c.cliUpdateRetryMask = static_cast<unsigned>(mask);
     auto theme = root["theme"].stringView();
     if (theme == "dark" || theme == "light") c.theme = theme;
     return c;
@@ -132,14 +126,10 @@ Json serializeConfigJson(const AppConfig& c) {
     if (root["compact"].kind != Json::Null) root.setFlag("compact", c.compact);
     root.setFlag("hidden", c.hidden);
     root.setString("theme", c.theme);
-    root.setFlag("autoUpdate", c.autoUpdateClis);
+    root.setFlag("autoUpdate", c.autoUpdateApp);
     root.setFlag("autoUpdateApp", c.autoUpdateApp);
     root.set("lastAppUpdateUtc", timestamp(c.lastAppUpdateUtc));
     root.set("appUpdateRetryUtc", timestamp(c.appUpdateRetryUtc));
-    root.setFlag("autoUpdateClis", c.autoUpdateClis);
-    root.set("lastCliUpdateUtc", timestamp(c.lastCliUpdateUtc));
-    root.set("cliUpdateRetryUtc", timestamp(c.cliUpdateRetryUtc));
-    root.setNumber("cliUpdateRetryMask", c.cliUpdateRetryMask);
     return root;
 }
 void applyCacheJson(std::string_view text, AppConfig& c) {

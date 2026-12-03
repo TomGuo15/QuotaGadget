@@ -1,5 +1,6 @@
 #import "MacApp.h"
 #include "platform/AppInstall.h"
+#include <algorithm>
 #include <crt_externs.h>
 #include <spawn.h>
 
@@ -19,9 +20,19 @@ using namespace qg;
     if (auto task = model->prepareAddAccount(provider))
         [self startJob:std::move(*task)];
 }
-- (void)updateClis:(BOOL)manual {
-    if (auto task = model->prepareCliUpdate(manual, nowEpochSeconds()))
+- (void)scheduleAppUpdate {
+    [appUpdateTimer invalidate];
+    appUpdateTimer = nil;
+    if (model->options.isolated || !model->config.autoUpdateApp || model->view.updatingApp) return;
+    const auto delay = std::max<int64_t>(1, model->appDue - nowEpochSeconds());
+    appUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer*) {
+        [self checkAppUpdate:NO];
+    }];
+}
+- (void)checkAppUpdate:(BOOL)manual {
+    if (auto task = model->prepareAppUpdate(manual, nowEpochSeconds()))
         [self startJob:std::move(*task)];
+    [self scheduleAppUpdate];
 }
 - (void)finish:(const std::shared_ptr<MacJob>&)job {
     std::erase(jobs, job);
@@ -33,6 +44,10 @@ using namespace qg;
         add->cancelled = job->cancel.token().stop_requested();
     const auto effects = model->acceptWorkerResult(job->result, nowEpochSeconds());
     if (effects.relaunch) {
+        if (model->view.face == Face::Settings && model->view.manualUpdateFeedback) {
+            [self arrange];
+            [cardPanel displayIfNeeded];
+        }
         auto exe = wideToUtf8(joinPath(installedAppPath(), L"Contents/MacOS/QuotaGadget"));
         char* argv[]{exe.data(), nullptr};
         pid_t pid;
@@ -49,8 +64,9 @@ using namespace qg;
             [NSApp terminate:nil];
             return;
         }
-        model->view.cliUpdateStatus = L"Updated · Reopen app";
+        model->view.appUpdateStatus = L"Updated · Reopen app";
     }
+    if (std::holds_alternative<AppUpdateTaskResult>(job->result)) [self scheduleAppUpdate];
     for (const auto& account : effects.fetch) [self fetch:account manual:effects.manual];
     [self arrange];
     if (std::holds_alternative<ConsumeResetTask>(job->result)) [self showResetStatus];

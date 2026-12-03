@@ -74,7 +74,8 @@ std::wstring under(const wchar_t* key, std::wstring_view relative) {
 } // namespace provider
 
 #ifdef _WIN32
-std::wstring provider::findExecutableOnPath(std::wstring_view name) {
+namespace {
+std::wstring findExecutableOnPath(std::wstring_view name) {
     const auto paths = environment(L"PATH");
     std::wstring_view remaining(paths);
     while (!remaining.empty()) {
@@ -92,6 +93,7 @@ std::wstring provider::findExecutableOnPath(std::wstring_view name) {
     }
     return {};
 }
+} // namespace
 #endif
 
 SrwLock& providerGate(ProviderKind provider) {
@@ -101,22 +103,21 @@ SrwLock& providerGate(ProviderKind provider) {
 
 #ifdef _WIN32
 std::wstring provider::findProviderCli(ProviderKind p) {
-    const wchar_t* name = p == ProviderKind::Codex ? L"codex" : p == ProviderKind::Claude ? L"claude" : L"agy";
+    if (p == ProviderKind::Claude) return {};
+    const wchar_t* name = p == ProviderKind::Codex ? L"codex" : L"agy";
     if (auto found = findExecutableOnPath(name); !found.empty()) return found;
     static constexpr struct {
         ProviderKind provider;
         RelativeToEnvironment location;
     } installs[] = {{ProviderKind::Antigravity, {L"LOCALAPPDATA", L"agy/bin/agy.exe"}},
                     {ProviderKind::Codex, {L"LOCALAPPDATA", L"OpenAI/Codex/bin/codex.exe"}},
-                    {ProviderKind::Codex, {L"APPDATA", L"npm/codex.cmd"}},
-                    {ProviderKind::Claude, {L"USERPROFILE", L".local/bin/claude.exe"}},
-                    {ProviderKind::Claude, {L"LOCALAPPDATA", L"Programs/claude/claude.exe"}}};
+                    {ProviderKind::Codex, {L"APPDATA", L"npm/codex.cmd"}}};
     for (const auto& [kind, location] : installs) {
         if (p != kind) continue;
         auto path = under(location.variable, location.path);
         if (fileExists(path)) return path;
     }
-    return p == ProviderKind::Claude ? findDesktopClaude() : std::wstring{};
+    return {};
 }
 #endif
 AccountQuota provider::parseUsage(ProviderKind p, const Json& j) {

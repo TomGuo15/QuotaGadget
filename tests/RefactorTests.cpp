@@ -164,7 +164,7 @@ void coreContracts() {
     const auto raw =
         R"({"compact": true, "future": 123, "accounts": [{"provider":"antigravity","profileDir":"","extra":9}]})";
     auto config = parseConfigJson(raw);
-    require(config.compact && config.rows.size() == 1 && config.autoUpdateClis, "Compatibility fixture");
+    require(config.compact && config.rows.size() == 1 && config.autoUpdateApp, "Compatibility fixture");
     config.compact = false;
     const auto serialized = serializeConfigJson(config);
     require(!serialized["collapsed"].flag(true) && !serialized["compact"].flag(true) &&
@@ -172,10 +172,6 @@ void coreContracts() {
                 serialized["accounts"].items().front()["extra"].number() == 9,
             "Mode and unknown fields persist");
     constexpr int64_t now = 200000;
-    const cliUpdate::CliUpdateSchedule retry{now, now - 600, now + 900, 4};
-    require(retry.due() == now + 900 && retry.targets(now).at(2) == false &&
-                retry.targets(now + 900) == cliUpdate::Targets{false, false, true},
-            "Only due CLI retries");
     require(formatCountdown(now + 17280, now) == L"4h48m" && formatCountdown(now, now) == L"due" &&
                 remainingPercent({"5h", 12.4, now}) == 88,
             "Quota countdown and remaining percentage");
@@ -346,15 +342,14 @@ void accountTooltipTests() {
         }
     }
 
-    const Hit update{Action::UpdateClis, -1, L"Check for updates"};
+    const Hit update{Action::UpdateApp, -1, L"Check for updates"};
     require(view.tooltip(update) == update.tip, "idle update action has its hint");
     view.manualUpdateFeedback = true;
-    for (auto status : {L"Up to date", L"CLIs up to date"}) {
-        view.cliUpdateStatus = status;
-        require(view.tooltip(update).empty(), "clean update result has no redundant tooltip");
-    }
-    for (auto detail : {L"Updated Codex", L"Skipped Claude", L"Run installer", L"Move to Applications", L"Update failed"}) {
-        view.cliUpdateStatus = detail;
+    view.appUpdateStatus = L"Up to date";
+    require(view.tooltip(update).empty(), "clean update result has no redundant tooltip");
+    for (auto detail : {L"Updated · Restarting…", L"Updated · Reopen app", L"Run installer to update",
+                        L"Move to Applications to update", L"App check failed"}) {
+        view.appUpdateStatus = detail;
         require(view.tooltip(update) == detail, "update tooltip retains distinct result detail");
     }
 }

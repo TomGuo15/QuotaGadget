@@ -14,9 +14,6 @@ SrwLockGuard::SrwLockGuard(SrwLock& lock, CancelToken stop) noexcept {
         if (stop.wait(25)) break;
     }
 }
-SrwLockGuard::SrwLockGuard(SrwLock& lock, std::try_to_lock_t) noexcept {
-    if (TryAcquireSRWLockExclusive(&lock.lock)) owner = &lock;
-}
 SrwLockGuard::~SrwLockGuard() {
     if (owner) ReleaseSRWLockExclusive(&owner->lock);
 }

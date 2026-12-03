@@ -4,9 +4,9 @@
 namespace qg {
 
 std::wstring_view View::tooltip(Hit target) const {
-    if (target.action != Action::UpdateClis || !manualUpdateFeedback) return target.tip;
-    if (cliUpdateStatus == L"Up to date" || cliUpdateStatus == L"CLIs up to date") return {};
-    return cliUpdateStatus;
+    if (target.action != Action::UpdateApp || !manualUpdateFeedback) return target.tip;
+    if (appUpdateStatus == L"Up to date") return {};
+    return appUpdateStatus;
 }
 
 bool View::setPointer(Hit target, Hit down) {

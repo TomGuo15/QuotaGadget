@@ -247,7 +247,7 @@ void retryColorTests() {
     AppConfig config;
     View view;
     view.manualUpdateFeedback = true;
-    view.cliUpdateStatus = L"App check failed";
+    view.appUpdateStatus = L"App check failed";
     for (bool light : {false, true}) {
         view.light = light;
         const auto layout = makeSettingsLayout(config, view);

@@ -69,21 +69,6 @@ struct AttributeList {
                                          nullptr, nullptr) != FALSE;
     }
 };
-struct JobDrain {
-    HANDLE job;
-    bool updating;
-    bool completed = false;
-    ~JobDrain() {
-        if (!updating || completed) return;
-        if (!TerminateJobObject(job, 1)) return;
-        const auto until = steadyMillis() + 1000;
-        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
-        while (steadyMillis() < until &&
-               QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &info, sizeof(info), nullptr) &&
-               info.ActiveProcesses)
-            Sleep(10);
-    }
-};
 std::optional<Json> reply(std::string_view line, int id) {
     try {
         auto j = Json::parse(line);
@@ -109,7 +94,6 @@ std::optional<std::string> runHiddenProcess(const std::wstring& cli, ProcessMode
                                             uint64_t deadline, const RpcHandshake* rpc) {
     if (cli.empty() || stop.stop_requested() || (deadline != 0 && steadyMillis() >= deadline))
         return std::nullopt;
-    const bool updating = mode == ProcessMode::Version || mode == ProcessMode::Update;
     auto exe = cli;
     auto cmd = joinText({L"\"", exe, L"\" ", arguments});
     const bool batch = equalPath(fileExtension(cli), L".cmd");
@@ -157,7 +141,6 @@ std::optional<std::string> runHiddenProcess(const std::wstring& cli, ProcessMode
         TerminateProcess(process.value, 1);
         return std::nullopt;
     }
-    JobDrain drain{job.value, updating};
     if (ResumeThread(thread.value) == static_cast<DWORD>(-1)) return std::nullopt;
     in.close();
     out.close();
@@ -185,9 +168,8 @@ std::optional<std::string> runHiddenProcess(const std::wstring& cli, ProcessMode
             if (!ReadFile(reader.value, bytes, (std::min)(available, static_cast<DWORD>(sizeof(bytes))), &n,
                           nullptr))
                 return std::nullopt;
-            if (rpc || (mode != ProcessMode::Login && mode != ProcessMode::Update)) {
-                if (buffer.size() + n > (mode == ProcessMode::Version ? 4096u : 4u * 1024 * 1024))
-                    return std::nullopt;
+            if (rpc || mode == ProcessMode::Usage) {
+                if (buffer.size() + n > 4u * 1024 * 1024) return std::nullopt;
                 buffer.append(bytes, n);
             }
             if (rpc) {
@@ -213,23 +195,15 @@ std::optional<std::string> runHiddenProcess(const std::wstring& cli, ProcessMode
             if (PeekNamedPipe(reader.value, nullptr, 0, nullptr, &available, nullptr) && available) continue;
             DWORD code{};
             if (rpc || !GetExitCodeProcess(process.value, &code) || code != 0) return std::nullopt;
-            if (updating) {
-                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
-                if (!QueryInformationJobObject(job.value, JobObjectBasicAccountingInformation, &info, sizeof(info),
-                                               nullptr))
-                    return std::nullopt;
-                if (info.ActiveProcesses) {
-                    if (stop.wait(25)) return std::nullopt;
-                    continue;
-                }
-                // Descendants may have written output just before their final exit.
-                if (PeekNamedPipe(reader.value, nullptr, 0, nullptr, &available, nullptr) && available) continue;
-                drain.completed = true;
-            }
             return buffer;
         }
     }
     return std::nullopt;
+}
+
+bool liveProcess(int64_t pid) {
+    KernelHandle process(OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid)));
+    return process && WaitForSingleObject(process.value, 0) == WAIT_TIMEOUT;
 }
 
 } // namespace qg

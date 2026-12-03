@@ -11,10 +11,8 @@ struct AppConfig {
     bool alwaysOnTop = true, launchAtStartup = false, hidden = false;
     bool compact = false;
     int opacity = 88;
-    bool autoUpdateApp = true, autoUpdateClis = true;
+    bool autoUpdateApp = true;
     int64_t lastAppUpdateUtc{}, appUpdateRetryUtc{};
-    int64_t lastCliUpdateUtc{}, cliUpdateRetryUtc{};
-    unsigned cliUpdateRetryMask{};
     std::string theme = "auto";
     Json original = Json::object();
     AppConfig();

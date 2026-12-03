@@ -1,19 +1,16 @@
 #include "AppModel.h"
+#include "core/Scheduler.h"
 #include "providers/ProviderCommon.h"
-#include <algorithm>
+#include <utility>
 
 namespace qg {
 
 AppModel::AppModel(AppOptions opt)
     : options(std::move(opt)), home(parentPath(options.config)), cache(joinPath(home, L"cache.json")),
-      config(loadConfigFile(options.config)), cliSchedule(nowEpochSeconds(), config.lastCliUpdateUtc,
-                                                          config.cliUpdateRetryUtc, config.cliUpdateRetryMask) {
-    const auto now = nowEpochSeconds();
-    appDue = config.appUpdateRetryUtc ? std::clamp(config.appUpdateRetryUtc, now + cliUpdate::startupDelay,
-                                                   now + cliUpdate::retryInterval)
-                                      : cliUpdate::CliUpdateSchedule(now, config.lastAppUpdateUtc).fullDue;
+      config(loadConfigFile(options.config)),
+      appDue(appUpdate::initialDue(nowEpochSeconds(), config.lastAppUpdateUtc, config.appUpdateRetryUtc)) {
     loadCacheFile(cache, config);
-    view.cliUpdateAvailable = !options.isolated;
+    view.appUpdateAvailable = !options.isolated;
 }
 
 bool AppModel::saveConfigChecked() {
@@ -103,21 +100,12 @@ std::optional<AddAccountResult> AppModel::prepareAddAccount(ProviderKind provide
     view.signingIn = true;
     return task;
 }
-int64_t AppModel::nextUpdateDue() const {
-    if (!config.autoUpdateApp) return cliSchedule.due();
-    return config.autoUpdateClis ? std::min(appDue, cliSchedule.due()) : appDue;
-}
-std::optional<CliUpdateTaskResult> AppModel::prepareCliUpdate(bool manual, int64_t now) {
-    if (options.isolated || view.updatingClis) return {};
-    CliUpdateTaskResult task{};
-    task.checkApp = manual || (config.autoUpdateApp && now >= appDue);
-    if (manual || config.autoUpdateClis) task.targets = manual ? cliUpdate::all : cliSchedule.targets(now);
-    task.fullPass = manual || now >= cliSchedule.fullDue;
-    if (!task.checkApp && task.targets == cliUpdate::Targets{}) return {};
+std::optional<AppUpdateTaskResult> AppModel::prepareAppUpdate(bool manual, int64_t now) {
+    if (options.isolated || view.updatingApp || (!manual && (!config.autoUpdateApp || now < appDue))) return {};
     view.manualUpdateFeedback = manual;
-    view.cliUpdateStatus.clear();
-    view.updatingClis = true;
-    return task;
+    view.appUpdateStatus.clear();
+    view.updatingApp = true;
+    return AppUpdateTaskResult{};
 }
 
 const AccountRow* AppModel::selectResetRow(Hit hit) {
@@ -203,43 +191,29 @@ WorkerEffects AppModel::accept(DiscoverResult& task, int64_t) {
     });
     return {task.found, false, changed};
 }
-WorkerEffects AppModel::accept(CliUpdateTaskResult& task, int64_t now) {
-    view.updatingClis = false;
-    const bool installed = task.checkApp && task.app == appUpdate::Result::Installed;
-    view.cliUpdateStatus.clear();
-    if (task.checkApp) {
-        const bool failed = task.app == appUpdate::Result::Failed;
-        config.appUpdateRetryUtc = failed ? now + cliUpdate::retryInterval : 0;
-        if (!failed) config.lastAppUpdateUtc = now;
-        appDue = failed ? config.appUpdateRetryUtc : now + cliUpdate::interval;
-        if (failed) view.cliUpdateStatus = L"App check failed";
-        else if (task.app == appUpdate::Result::NotWritable)
+WorkerEffects AppModel::accept(AppUpdateTaskResult& task, int64_t now) {
+    using appUpdate::Result;
+    view.updatingApp = false;
+    if (task.result == Result::Failed) {
+        appDue = config.appUpdateRetryUtc = now + appUpdate::retryInterval;
+        view.appUpdateStatus = L"App check failed";
+    } else {
+        config.appUpdateRetryUtc = 0;
+        config.lastAppUpdateUtc = now;
+        appDue = now + appUpdate::interval;
+        if (task.result == Result::NotWritable)
 #ifdef _WIN32
-            view.cliUpdateStatus = L"Run installer to update";
+            view.appUpdateStatus = L"Run installer to update";
 #else
-            view.cliUpdateStatus = L"Move to Applications to update";
+            view.appUpdateStatus = L"Move to Applications to update";
 #endif
-        else if (task.targets == cliUpdate::Targets{}) view.cliUpdateStatus = L"Up to date";
-    }
-    if (!installed && task.targets != cliUpdate::Targets{}) {
-        if (!task.success) task.summary.busy = task.targets;
-        cliSchedule.complete(now, task.fullPass, task.summary);
-        config.cliUpdateRetryMask = cliSchedule.retryMask();
-        config.cliUpdateRetryUtc = cliSchedule.retryDue;
-        if (task.success && !task.summary.allInUse) config.lastCliUpdateUtc = now;
-        if (view.cliUpdateStatus.empty())
-            view.cliUpdateStatus = task.success ? std::move(task.summary.message) : L"CLI check failed";
+        else if (task.result == Result::Installed) view.appUpdateStatus = L"Updated · Restarting…";
+        else view.appUpdateStatus = L"Up to date";
     }
     saveConfigChecked();
-    return {{}, false, false, installed};
+    return {{}, false, false, task.result == Result::Installed};
 }
 
-bool AppModel::toggleAutoUpdate() {
-    config.autoUpdateApp = config.autoUpdateClis = !config.autoUpdateClis;
-    if (saveConfigChecked()) return true;
-    config.autoUpdateApp = config.autoUpdateClis = !config.autoUpdateClis;
-    return false;
-}
 bool AppModel::toggleSetting(bool& setting) {
     setting = !setting;
     if (saveConfigChecked()) return true;

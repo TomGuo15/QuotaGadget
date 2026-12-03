@@ -42,7 +42,7 @@ int numberOrder(std::string_view a, std::string_view b) {
 }
 } // namespace
 
-namespace cliUpdate {
+namespace appUpdate {
 bool validSemVer(std::string_view version) {
     const bool hasMetadata = version.find('+') != version.npos;
     const auto coreAndPre = take(version, '+');
@@ -51,20 +51,6 @@ bool validSemVer(std::string_view version) {
     auto core = take(prerelease, '-');
     if (core.size() != coreAndPre.size() && !validList(prerelease, true)) return false;
     return validNumber(take(core, '.')) && validNumber(take(core, '.')) && validNumber(core);
-}
-
-std::optional<std::string> parseCliVersion(ProviderKind provider, std::string_view output) {
-    constexpr std::string_view prefix = "codex-cli ", suffix = " (Claude Code)", space = " \t\r";
-    while (!output.empty()) {
-        auto line = take(output, '\n');
-        const auto start = line.find_first_not_of(space);
-        if (start == line.npos) continue;
-        line = line.substr(start, line.find_last_not_of(space) - start + 1);
-        if (provider == ProviderKind::Codex && line.starts_with(prefix)) line.remove_prefix(prefix.size());
-        if (provider == ProviderKind::Claude && line.ends_with(suffix)) line.remove_suffix(suffix.size());
-        if (validSemVer(line)) return std::string(line);
-    }
-    return std::nullopt;
 }
 
 int compareSemVer(std::string_view a, std::string_view b) {
@@ -84,82 +70,12 @@ int compareSemVer(std::string_view a, std::string_view b) {
     }
     return static_cast<int>(b.empty()) - static_cast<int>(a.empty());
 }
-CliUpdateSummary summarizeCliUpdates(const Results& results) {
-    CliUpdateSummary summary;
-    std::wstring skipped, upgrade;
-    int updated = 0, current = 0, failed = 0;
-    bool desktop = false;
-    for (size_t i = 0; i < results.size(); ++i) {
-        const auto& result = results[i];
-        switch (result.status) {
-        case CliUpdateStatus::Upgraded:
-            ++updated;
-            upgrade = joinText({utf8ToWide(providerName(providers[i])), L" ", utf8ToWide(result.before),
-                                L" → ", utf8ToWide(result.after)});
-            break;
-        case CliUpdateStatus::UpToDate:
-            ++current;
-            break;
-        case CliUpdateStatus::SkippedInUse:
-            summary.busy[i] = true;
-            if (!skipped.empty()) skipped += L", ";
-            skipped += utf8ToWide(providerName(providers[i]));
-            break;
-        case CliUpdateStatus::DesktopManaged:
-            desktop = true;
-            break;
-        case CliUpdateStatus::Failed:
-            summary.busy[i] = true; // Retry transient failures as well as busy providers.
-            ++failed;
-            break;
-        case CliUpdateStatus::NotFound:
-            break;
-        }
-    }
-    auto append = [&](std::wstring part) {
-        if (!summary.message.empty()) summary.message += L" · ";
-        summary.message += part;
-    };
-    if (updated)
-        append(updated == 1 ? joinText({L"Updated ", upgrade})
-                            : joinText({L"Updated ", std::to_wstring(updated), L" CLIs"}));
-    if (!skipped.empty())
-        append(joinText({summary.message.empty() ? L"Skipped " : L"skipped ", skipped, L" (in use)"}));
-    if (failed) append(joinText({summary.message.empty() ? L"Failed " : L"failed ", std::to_wstring(failed)}));
-    if (current && (!skipped.empty() || failed)) append(joinText({std::to_wstring(current), L" up to date"}));
-    if (summary.message.empty())
-        summary.message = current   ? L"CLIs up to date"
-                          : desktop ? L"Desktop apps manage these CLIs"
-                                    : L"No CLIs found";
-    summary.allInUse = !skipped.empty() && !updated && !current && !failed;
-    return summary;
+int64_t initialDue(int64_t now, int64_t lastCheck, int64_t retry) {
+    if (retry) return std::clamp(retry, now + startupDelay, now + retryInterval);
+    if (!lastCheck || lastCheck > now || now - lastCheck >= interval) return now + startupDelay;
+    return lastCheck + interval;
 }
-
-CliUpdateSchedule::CliUpdateSchedule(int64_t now, int64_t last, int64_t retry, unsigned mask)
-    : fullDue(!last || last > now || now - last >= interval ? now + startupDelay : last + interval),
-      retryDue(retry > 0 && mask ? std::clamp(retry, now + 1, now + retryInterval) : 0) {
-    if (retryDue)
-        for (size_t i = 0; i < pending.size(); ++i) pending[i] = (mask & (1u << i)) != 0;
-}
-int64_t CliUpdateSchedule::due() const {
-    return retryDue ? std::min(fullDue, retryDue) : fullDue;
-}
-Targets CliUpdateSchedule::targets(int64_t now) const {
-    if (now >= fullDue) return all;
-    return retryDue && now >= retryDue ? pending : Targets{};
-}
-unsigned CliUpdateSchedule::retryMask() const {
-    unsigned mask{};
-    for (size_t i = 0; i < pending.size(); ++i)
-        if (pending[i]) mask |= 1u << i;
-    return mask;
-}
-void CliUpdateSchedule::complete(int64_t now, bool fullPass, const CliUpdateSummary& summary) {
-    if (fullPass) fullDue = now + interval;
-    pending = summary.busy;
-    retryDue = std::ranges::find(pending, true) != pending.end() ? now + retryInterval : 0;
-}
-} // namespace cliUpdate
+} // namespace appUpdate
 
 std::wstring formatCountdown(int64_t end, int64_t now) {
     if (end <= 0) return {};

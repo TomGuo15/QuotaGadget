@@ -342,15 +342,21 @@ void requireLayoutTextFit(Measure measure) {
                           [](const Item& item) { return item.text == L"first.middle.last"; }) == 2,
             "both providers display the shared local part");
     view.signingIn = false;
-    view.updatingClis = true;
+    const float checkSize = textItem(checkedLayout(), L"Check").size;
+    view.appUpdateStatus = L"Move to Applications to update";
+    require(textItem(checkedLayout(), L"Check").size == checkSize, "background guidance keeps the idle Check label size");
+    view.updatingApp = true;
     textItem(checkedLayout(), L"Check");
     view.manualUpdateFeedback = true;
     textItem(checkedLayout(), L"Checking…");
-    view.updatingClis = false;
+    view.updatingApp = false;
     for (const auto& [status, label] : {std::pair{L"Up to date", L"✓ Up to date"},
-                                       std::pair{L"Updated Codex", L"✓ Updated"},
+                                       std::pair{L"Updated · Restarting…", L"Updated · Restarting…"},
+                                       std::pair{L"Updated · Reopen app", L"✓ Updated"},
+                                       std::pair{L"Run installer to update", L"Run installer to update"},
+                                       std::pair{L"Move to Applications to update", L"Move to Applications to update"},
                                        std::pair{L"App check failed", L"Retry"}}) {
-        view.cliUpdateStatus = status;
+        view.appUpdateStatus = status;
         textItem(checkedLayout(), label);
     }
     if (!overflow.empty()) throw std::runtime_error(overflow);

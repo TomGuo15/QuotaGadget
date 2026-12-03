@@ -20,9 +20,7 @@ struct AppModel {
     std::wstring home, cache;
     AppConfig config;
     View view;
-    cliUpdate::CliUpdateSchedule cliSchedule;
     int64_t appDue{};
-    int64_t nextUpdateDue() const;
 
     bool saveConfigChecked();
     void saveCacheChecked();
@@ -30,7 +28,7 @@ struct AppModel {
     void removeAccountRow(int index);
     void commitAccountReorder(uint64_t now);
     std::optional<AddAccountResult> prepareAddAccount(ProviderKind);
-    std::optional<CliUpdateTaskResult> prepareCliUpdate(bool manual, int64_t now);
+    std::optional<AppUpdateTaskResult> prepareAppUpdate(bool manual, int64_t now);
     WorkerEffects acceptWorkerResult(WorkerResult&, int64_t now);
     const AccountRow* selectResetRow(Hit);
     const AccountRow* selectedResetRow();
@@ -40,7 +38,6 @@ struct AppModel {
     void beginOpacity(float dipX);
     bool dragOpacity(float dipX);
     void finishOpacity(bool commit);
-    bool toggleAutoUpdate();
     bool setTheme(Action, bool rollbackOnFailure);
     bool toggleStartup(bool (*setStartup)(bool), std::wstring_view failureMessage);
 
@@ -53,7 +50,7 @@ private:
     WorkerEffects accept(FetchResult&, int64_t now);
     WorkerEffects accept(AddAccountResult&, int64_t);
     WorkerEffects accept(DiscoverResult&, int64_t);
-    WorkerEffects accept(CliUpdateTaskResult&, int64_t now);
+    WorkerEffects accept(AppUpdateTaskResult&, int64_t now);
 };
 
 } // namespace qg

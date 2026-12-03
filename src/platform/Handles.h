@@ -3,10 +3,11 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <mutex>
 #endif
 #include <atomic>
 #include <cstdint>
-#include <mutex>
 #include <utility>
 
 namespace qg {
@@ -136,7 +137,6 @@ class SrwLockGuard {
 public:
     explicit SrwLockGuard(SrwLock&) noexcept;
     SrwLockGuard(SrwLock&, CancelToken) noexcept;
-    SrwLockGuard(SrwLock&, std::try_to_lock_t) noexcept;
     ~SrwLockGuard();
     SrwLockGuard(const SrwLockGuard&) = delete;
     SrwLockGuard& operator=(const SrwLockGuard&) = delete;

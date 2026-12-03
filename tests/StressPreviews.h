@@ -112,14 +112,14 @@ void renderStressPreviews(Save save, Menu menu, Tip tip) {
             settings("signin");
             view.signingIn = false;
             view.manualUpdateFeedback = true;
-            view.updatingClis = true;
+            view.updatingApp = true;
             settings("checking");
-            view.updatingClis = false;
-            view.cliUpdateStatus = L"Up to date";
+            view.updatingApp = false;
+            view.appUpdateStatus = L"Up to date";
             settings("current");
-            view.cliUpdateStatus = L"Updated Codex";
+            view.appUpdateStatus = L"Updated · Restarting…";
             settings("updated");
-            view.cliUpdateStatus = L"Update failed";
+            view.appUpdateStatus = L"App check failed";
             settings("retry");
         }
     }

@@ -24,11 +24,8 @@ void providerLoginTests();
 void layoutTests();
 void radialLayoutTests();
 void reorderTests();
-void cliVersionTests();
-void cliProcessTests();
-void cliScheduleTests();
-void cliUpdateCommandTests();
-void cliSettingsTests();
+void appVersionTests();
+void appUpdateSettingsTests();
 void appUpdateTests();
 void providerParserTests();
 void windowChrome();
@@ -394,15 +391,8 @@ int runAll() {
 #endif
                           {"radial layout", radialLayoutTests},
                           {"animated Settings reorder", reorderTests},
-                          {"CLI version precedence", cliVersionTests},
-#ifdef _WIN32
-                          {"CLI process matching", cliProcessTests},
-#endif
-                          {"CLI update cadence", cliScheduleTests},
-#ifdef _WIN32
-                          {"hidden CLI update commands and cancellation", cliUpdateCommandTests},
-#endif
-                          {"unified update settings", cliSettingsTests},
+                          {"app version precedence", appVersionTests},
+                          {"app update settings", appUpdateSettingsTests},
                           {"verified app replacement", appUpdateTests},
                           {"portable core contracts", qg::test::coreContracts},
                           {"shared application model", appModelTests},

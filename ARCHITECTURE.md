@@ -32,15 +32,16 @@ The Finder-launched app resolves CLI executables using the augmented child PATH.
 
 ## Core
 
-- `Types` defines providers, account identities, quota windows, quota order and path
-  helpers. `Utf8` validates Unicode and converts between UTF-8 and wide strings.
+- `Types` defines providers, account identities, quota windows and quota order.
+  Its path helpers use `std::filesystem::path`. `Utf8` validates Unicode and converts between UTF-8 and wide strings.
 - `Json` reads and writes the persistence and provider payload formats.
-  Number conversion follows the C locale and preserves binary64 round trips.
+  Windows uses `std::from_chars` and `std::to_chars` for locale-independent numbers.
+  macOS uses C-locale conversion functions. Both preserve binary64 round trips.
 - `Config` maps JSON to settings and cached quotas. It recognizes older
   preferences, retains unknown fields when rewriting settings, and matches
   cached rows to configured accounts. Legacy quota labels are normalized for display.
-- `Scheduler` owns SemVer comparison, the periodic and per-provider CLI retry
-  schedules, remaining percentages, and reset countdowns.
+- `Scheduler` defines SemVer comparison, app update intervals, remaining
+  percentages, and reset countdowns.
 
 Core translation units reject Win32 headers at compile time. The shared layers never include AppKit host headers.
 
@@ -52,9 +53,9 @@ Core translation units reject Win32 headers at compile time. The shared layers n
   directory, and replaces settings and cache files through atomic writes.
 - `Process` launches hidden children with an explicit handle list and a kill-on-close
   job object. It bounds command runtime, reads stdout in chunks, and exchanges
-  JSON-RPC lines for provider handshakes.
-- `ProcessDetection` checks running CLI identities before updates. `Http` owns
-  WinHTTP requests. `System` handles the tray icon, theme preference,
+  JSON-RPC lines for provider handshakes. It also checks the PID supplied by the
+  Antigravity daemon.
+- `Http` owns WinHTTP requests. `System` handles the tray icon, theme preference,
   and Windows startup registration.
 
 ## Providers
@@ -65,21 +66,29 @@ Codex reads OAuth quota and can query the local CLI for an owned profile.
 Claude reads quota samples from local Claude Desktop usage history.
 Antigravity checks its local daemon, then uses the CLI and caches the tier.
 The providers treat imported default credentials as read-only.
-`CliUpdater` uses the same provider locks for version reads and updates. The same scheduled worker checks `AppUpdater` first: it selects a newer stable GitHub release, preflights the install location, then verifies a bounded HTTPS download against `SHA256SUMS.txt` using the OS SHA-256 implementation. `AppInstall` stages and replaces the executable or verified app bundle; the UI host relaunches only after a successful swap. An installed app defers the CLI pass until restart.
+
+`AppUpdater` checks GitHub for a newer stable QuotaGadget release, checks that the
+install location is writable, and verifies the download against `SHA256SUMS.txt`
+using the OS SHA-256 implementation. `AppInstall` stages and replaces the
+executable or verified app bundle. The native host relaunches after a successful swap.
 
 ## Workers and window state
 
 Each native host owns one `AppModel` on its UI thread. The model loads settings and cache,
 applies preference and account changes, and restores rows on a failed settings write.
-It prepares sign-ins and CLI updates and merges typed worker results. A completed result
+It prepares sign-ins and app updates and merges typed worker results. A completed result
 identifies the accounts to fetch next, including a manual refresh queued during a poll.
 
-`WorkerTask` runs fetch, sign-in, discovery, and CLI update work on either host.
+With **Auto-update** enabled, the host checks for a QuotaGadget update after
+10 seconds on an overdue launch, 12 hours after a successful check, or one hour
+after a transient failure. The Settings footer's **Check** button also works
+when automatic checks are off. Isolated mode disables both entry points.
+
+`WorkerTask` runs fetch, sign-in, discovery, reset, and app update work on either host.
 Windows uses `WorkerQueue` and posts `WM_APP + 1`. AppKit dispatches completion to the
 main queue. Each job owns a cancellation source. Both hosts wait for outstanding
-jobs at shutdown. A provider's exclusive `SrwLock` serializes refresh, sign-in, and update
-operations. The Antigravity tier cache releases its own lock during CLI work and
-checks a generation counter before accepting an in-flight result.
+jobs at shutdown. A provider's exclusive `SrwLock` serializes refresh, sign-in,
+import checks, and Codex reset operations.
 
 ## Rendering and interaction
 
@@ -99,21 +108,24 @@ The widget and tray share `PopupMenuWindow` for their context menus. It uses the
 same renderer and glass surface, fits the anchor monitor's work area, and posts
 the selected action to the gadget after dismissing.
 
+The Settings opacity slider adjusts the Normal and Compact card background from
+0% to 100%. Both native renderers apply that alpha to the card glass. Quota text
+and gauges remain legible across the range.
+
 ## Native release
 
 `build/build-cpp.ps1` compiles with MSVC `/MT`, treats warnings as errors, and
 uses `/NODEFAULTLIB:libucrt.lib ucrt.lib` for the inbox Universal CRT.
 The linker applies `/LTCG`, dead-code removal, and identical COMDAT folding.
 Flat renderer caches and a flat child environment keep lookup code small.
-Namespace-scope initialization avoids function-local static guards, and the
-Windows build uses the inbox CRT for locale-independent JSON number conversion.
+Namespace-scope initialization avoids function-local static guards.
 The embedded images use lossless PNG compression. Launcher and tray icon frames
 use 32-bit RGBA PNGs.
 The build reports the final size of the compact native executable. It uses standard
 Windows PE sections and imports only inbox DLLs.
 
 The build runs `QuotaGadgetTests.exe` for unit tests. With `-RenderPreviews`, it
-also runs that executable in preview mode to render 15 PNGs. These cover the
-normal, hover, compact, Settings, and menu views in both themes, four tooltip
-previews, and the tray icon sheet. Preview fixtures and PNG encoding stay with
+also runs that executable in preview mode to render 22 PNGs. These cover the
+widget, Settings, menus, reset confirmations, and tooltips in both themes,
+plus the opacity showcase and tray icon sheet. Preview fixtures and PNG encoding stay with
 the test executable.

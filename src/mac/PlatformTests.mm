@@ -108,7 +108,7 @@ printf '%s\n' '{"id":2,"result":{"answer":42}}'
     script("(/bin/sleep 1; echo escaped > child-finished) &\necho yes > ready\nwait\n");
     CancelSource cancel;
     auto result = std::async(std::launch::async, [&] {
-        return runHiddenProcess(cli, ProcessMode::Update, f.root, {}, L"", cancel.token(), steadyMillis() + 5000);
+        return runHiddenProcess(cli, ProcessMode::Usage, f.root, {}, L"", cancel.token(), steadyMillis() + 5000);
     });
     const auto until = steadyMillis() + 3000;
     const auto ready = joinPath(f.root, L"ready");
@@ -121,18 +121,6 @@ printf '%s\n' '{"id":2,"result":{"answer":42}}'
                 steadyMillis() - start < 2000, "enforce subprocess deadline");
     CancelToken{}.wait(1050);
     require(!fileExists(joinPath(f.root, L"child-finished")), "stop cancelled subprocess descendants");
-    require(matchesProcess(ProviderKind::Codex, L"codex-aarch64-apple-darwin") &&
-                matchesProcess(ProviderKind::Claude, L"claude") && matchesProcess(ProviderKind::Antigravity, L"agy") &&
-                !matchesProcess(ProviderKind::Codex, L"Codex") && !matchesProcess(ProviderKind::Claude, L"node"),
-            "distinguish CLI images from desktop apps");
-    const auto installed = joinPath(f.root, L"native/versions/2.1.0");
-    const auto launcher = joinPath(f.root, L".local/bin/claude");
-    writeFileAtomic(installed, "fixture");
-    createDirectories(parentPath(launcher));
-    require(!symlink(wideToUtf8(installed).c_str(), wideToUtf8(launcher).c_str()), "link versioned Claude CLI");
-    require(matchesProcess(ProviderKind::Claude, installed) &&
-                !matchesProcess(ProviderKind::Claude, joinPath(f.root, L"another/versions/2.1.0")),
-            "recognize the installed Claude executable behind its launcher");
 }
 } // namespace
 void macPlatformTests() {

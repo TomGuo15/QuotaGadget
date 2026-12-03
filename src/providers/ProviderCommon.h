@@ -25,20 +25,14 @@ struct RelativeToEnvironment {
     const wchar_t* variable;
     const wchar_t* path;
 };
-std::wstring findExecutableOnPath(std::wstring_view);
 void parseCodexUsage(AccountQuota&, const Json&);
 void parseAntigravityUsage(AccountQuota&, const Json&);
 void readCodexIdentity(const Json&, AccountQuota&);
-std::vector<std::wstring> claudeDesktopDirs();
-std::wstring findDesktopClaude();
-bool desktopManaged(const std::wstring& cli);
 bool hasClaudeDesktop();
 AccountQuota claudeDesktopHistory(CancelToken);
 bool hasAntigravityDesktop();
 bool authenticateAntigravity(const std::wstring& cli, const std::wstring& home, CancelToken);
 bool signInCodex(const std::wstring& cli, const std::wstring& profile, CancelToken);
-std::optional<std::string> runCodexUpdate(const std::wstring& cli, const std::wstring& dir, CancelToken,
-                                          uint64_t deadline);
 using Reply = HttpReply;
 using OAuthRequest = decltype(&httpsRequest);
 Reply codexUsageRequest(const Json&, CancelToken, OAuthRequest, bool details);
@@ -58,7 +52,6 @@ std::string displayTier(const Json& acpSession);
 AccountQuota historySample(const Json&, int64_t now);
 std::wstring findProviderCli(ProviderKind);
 std::string agyCommand(bool tier, CancelToken);
-void invalidateAntigravityTier();
 } // namespace provider
 
 // An empty status means the worker should refresh this account immediately.

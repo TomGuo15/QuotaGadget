@@ -89,7 +89,7 @@ try {
     $first = Join-Path $installDir 'QuotaGadget.exe'
     $download = Join-Path $fixture 'Downloads\QuotaGadget.exe'
     New-Item -ItemType Directory -Path $data, $installDir, (Split-Path $download) | Out-Null
-    '{"accounts":[],"autoUpdateApp":false,"autoUpdateClis":false}' |
+    '{"accounts":[],"autoUpdateApp":false}' |
         Set-Content -Encoding ascii (Join-Path $data 'accounts.json')
 
     Copy-Item -LiteralPath $release -Destination $first

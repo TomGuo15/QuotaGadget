@@ -210,19 +210,6 @@ void desktopHistoryTests() {
               "Claude Desktop config alone supports discovery, add and refresh guidance");
         fs::remove(marker);
     }
-    const auto bundled = packaged.parent_path() / L"claude-code/versions/v1/claude.exe";
-    writeFileAtomic(bundled, "synthetic desktop-managed launcher");
-    const auto found = provider::findProviderCli(ProviderKind::Claude);
-    check(!found.empty() && equalPath(normalizeFullPath(found), normalizeFullPath(bundled.native())) &&
-              provider::desktopManaged(found), "MSIX Claude CLI is desktop managed");
-    fs::remove(bundled);
-    const auto migratedBundled = migrated.parent_path() / L"claude-code/versions/v2/claude.exe";
-    writeFileAtomic(migratedBundled, "synthetic migrated desktop-managed launcher");
-    const auto migratedFound = provider::findProviderCli(ProviderKind::Claude);
-    check(!migratedFound.empty() &&
-              equalPath(normalizeFullPath(migratedFound), normalizeFullPath(migratedBundled.native())) &&
-              provider::desktopManaged(migratedFound),
-          "Claude-Data MSIX Claude CLI is desktop managed");
     auto writeHistory = [](const fs::path& path, int version, int64_t ago, int weekly) {
         auto history = Json::parse(R"({"samples":[{"org":"fixture","u":{"fh":14}}]})");
         history.set("version", Json::num(version));

@@ -333,15 +333,15 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
             self->nextRefresh = nowEpochSeconds() + 300;
             [self refresh:NO];
         }
-        [self updateClis:NO];
         [self arrange];
     }];
+    [self scheduleAppUpdate];
 }
 - (void)animate {
     if (animation) return;
     animation = [NSTimer timerWithTimeInterval:1./30 repeats:YES block:^(NSTimer* t) {
         bool moving = self->model->view.reorder.advance(steadyMillis());
-        bool spinning = self->model->view.resetting || self->model->view.signingIn || self->model->view.updatingClis ||
+        bool spinning = self->model->view.resetting || self->model->view.signingIn || self->model->view.updatingApp ||
             std::ranges::any_of(self->jobs, [](const auto& job) {
                 return std::holds_alternative<FetchResult>(job->result);
             });
@@ -631,10 +631,10 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
     case Action::ThemeLight:
         model->setTheme(hit.action, true);
         break;
-    case Action::AutoUpdateClis:
-        model->toggleAutoUpdate();
+    case Action::AutoUpdateApp:
+        if (model->toggleSetting(model->config.autoUpdateApp)) [self scheduleAppUpdate];
         break;
-    case Action::UpdateClis: [self updateClis:YES]; break;
+    case Action::UpdateApp: [self checkAppUpdate:YES]; break;
     case Action::Hide: [self setCardVisible:NO]; return;
     case Action::Show: [self setCardVisible:YES]; return;
     case Action::Quit: [NSApp terminate:nil]; return;
@@ -647,6 +647,7 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
     closing = true;
     [self hideQuickMenu];
     [timer invalidate];
+    [appUpdateTimer invalidate];
     [animation invalidate];
     for (const auto& job : jobs) job->cancel.requestStop();
     return jobs.empty() ? NSTerminateNow : NSTerminateLater;

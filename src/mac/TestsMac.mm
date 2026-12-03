@@ -167,12 +167,12 @@ void checkSettingsPointer(MacApp* app) {
     if (![card.toolTip isEqualToString:@"Remove account"] || NSCursor.currentCursor != NSCursor.pointingHandCursor)
         throw std::runtime_error("remove button lost its tooltip or pointing hand");
     auto& state = app->model->view;
-    state.cliUpdateAvailable = state.manualUpdateFeedback = true;
-    for (auto feedback : {L"Up to date", L"CLIs up to date", L"CLI check failed", L"Updated · Reopen app"}) {
-        state.cliUpdateStatus = feedback;
+    state.appUpdateAvailable = state.manualUpdateFeedback = true;
+    for (auto feedback : {L"Up to date", L"App check failed", L"Move to Applications to update", L"Updated · Reopen app"}) {
+        state.appUpdateStatus = feedback;
         [app arrange];
-        hover(card, actionPoint(app->layout, Action::UpdateClis));
-        if (state.cliUpdateStatus == L"Up to date" || state.cliUpdateStatus == L"CLIs up to date") {
+        hover(card, actionPoint(app->layout, Action::UpdateApp));
+        if (state.appUpdateStatus == L"Up to date") {
             if (card.toolTip) throw std::runtime_error("redundant up-to-date tooltip");
         } else if (![card.toolTip isEqualToString:[NSString stringWithUTF8String:wideToUtf8(feedback).c_str()]]) {
             throw std::runtime_error("update button lost its actionable feedback");

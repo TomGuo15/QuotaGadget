@@ -1,5 +1,5 @@
 #pragma once
-#include "core/Scheduler.h"
+#include "core/Types.h"
 #include "providers/AppUpdater.h"
 #include <variant>
 
@@ -34,16 +34,11 @@ struct DiscoverResult {
     std::vector<AccountSpec> found;
 };
 
-struct CliUpdateTaskResult {
-    cliUpdate::Targets targets;
-    bool checkApp = false;
-    appUpdate::Result app = appUpdate::Result::Failed;
-    bool fullPass = false;
-    bool success = false;
-    cliUpdate::CliUpdateSummary summary;
+struct AppUpdateTaskResult {
+    appUpdate::Result result = appUpdate::Result::Failed;
 };
 
-using WorkerResult = std::variant<FetchResult, AddAccountResult, DiscoverResult, CliUpdateTaskResult, ConsumeResetTask>;
+using WorkerResult = std::variant<FetchResult, AddAccountResult, DiscoverResult, AppUpdateTaskResult, ConsumeResetTask>;
 
 void executeWorkerTask(WorkerResult&, CancelToken);
 bool mergeRefresh(WorkerResult&, const AccountSpec&, bool manual);

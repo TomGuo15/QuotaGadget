@@ -206,19 +206,4 @@ bool provider::signInCodex(const std::wstring& cli, const std::wstring& profile,
 #endif
         .has_value();
 }
-
-#ifdef _WIN32
-std::optional<std::string> provider::runCodexUpdate(const std::wstring& cli, const std::wstring& dir,
-                                                    CancelToken stop, uint64_t deadline) {
-    if (!equalPath(fileName(cli), L"codex.cmd") ||
-        !fileExists(joinPath(dir, L"node_modules/@openai/codex/bin/codex.js")))
-        return runHiddenProcess(cli, ProcessMode::Update, dir, {}, L"update", stop, deadline);
-
-    auto npm = findExecutableOnPath(L"npm");
-    if (npm.empty()) npm = under(L"APPDATA", L"npm/npm.cmd");
-    if (!fileExists(npm)) return std::nullopt;
-    return runHiddenProcess(npm, ProcessMode::Update, dir, {{L"npm_config_prefix", dir}},
-                            L"install -g @openai/codex@latest", stop, deadline);
-}
-#endif
 } // namespace qg

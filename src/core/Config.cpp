@@ -90,6 +90,8 @@ AppConfig parseConfigJson(std::string_view text) {
     c.alwaysOnTop = root["alwaysOnTop"].flag(true);
     c.launchAtStartup = root[startupKey].flag();
     c.compact = root["collapsed"].flag(root["compact"].flag());
+    const double opacity = root["opacity"].number(c.opacity);
+    c.opacity = static_cast<int>(std::lround(std::clamp(opacity, 0.0, 100.0)));
     c.hidden = root["hidden"].flag();
     c.autoUpdateApp = c.autoUpdateClis = root["autoUpdate"].flag(
         root["autoUpdateApp"].flag(true) && root["autoUpdateClis"].flag(true));
@@ -126,6 +128,7 @@ Json serializeConfigJson(const AppConfig& c) {
     root.setFlag("alwaysOnTop", c.alwaysOnTop);
     root.setFlag(startupKey, c.launchAtStartup);
     root.setFlag("collapsed", c.compact);
+    root.setNumber("opacity", c.opacity);
     if (root["compact"].kind != Json::Null) root.setFlag("compact", c.compact);
     root.setFlag("hidden", c.hidden);
     root.setString("theme", c.theme);

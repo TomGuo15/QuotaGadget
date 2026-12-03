@@ -133,6 +133,7 @@ LRESULT GadgetWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
         pressed = hit(lp);
         captured = true;
         moved = false;
+        if (pressed.action == Action::SetOpacity) model.beginOpacity(dips(GET_X_LPARAM(lp)));
         if (pressed.action == Action::ReorderAccount && pressed.index >= 0)
             grabOffset =
                 dips(GET_Y_LPARAM(lp)) - layout.cards.at(pressed.index).y - model.view.reorder.offset(pressed.index);
@@ -155,7 +156,10 @@ LRESULT GadgetWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
         clearTip();
         break;
     case WM_ACTIVATEAPP:
-        if (!wp) clearTip();
+        if (!wp) {
+            if (captured && pressed.action == Action::SetOpacity) settings.cancelDrag();
+            clearTip();
+        }
         break;
     case WM_RBUTTONUP:
         return DefWindowProcW(hwnd, msg, wp, lp);
@@ -174,9 +178,11 @@ LRESULT GadgetWindow::message(UINT msg, WPARAM wp, LPARAM lp) {
         mouseUp(lp);
         return 0;
     case WM_LBUTTONDBLCLK:
+        if (hit(lp).action == Action::SetOpacity) return message(WM_LBUTTONDOWN, wp, lp);
         if (layout.togglesOnDoubleClick(dips(GET_X_LPARAM(lp)), dips(GET_Y_LPARAM(lp)), model.view.face))
             activate({Action::ToggleCompact, -1, {}});
         return 0;
+    case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
         if (captured) {
             settings.cancelDrag();

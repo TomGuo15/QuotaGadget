@@ -10,6 +10,7 @@ struct AppConfig {
     std::optional<double> left, top;
     bool alwaysOnTop = true, launchAtStartup = false, hidden = false;
     bool compact = false;
+    int opacity = 88;
     bool autoUpdateApp = true, autoUpdateClis = true;
     int64_t lastAppUpdateUtc{}, appUpdateRetryUtc{};
     int64_t lastCliUpdateUtc{}, cliUpdateRetryUtc{};

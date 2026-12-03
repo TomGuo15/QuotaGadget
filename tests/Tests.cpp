@@ -151,6 +151,20 @@ void configRoundTrip() {
               "persist and normalize theme choices");
     }
 }
+void opacityPreference() {
+    check(parseConfigJson("{}").opacity == 88, "legacy configs default to 88% opacity");
+    struct Example { const char* value; int expected; };
+    for (const auto& [value, expected] :
+         {Example{"0", 0}, Example{"50", 50}, Example{"88", 88}, Example{"100", 100},
+          Example{"-10", 0}, Example{"150", 100}, Example{"49.5", 50}, Example{"49.49", 49},
+          Example{"1e50", 100}, Example{"1e900", 88}, Example{"null", 88}, Example{R"("50")", 88}}) {
+        const auto config = parseConfigJson(std::string(R"({"future":7,"opacity":)") + value + "}");
+        check(config.opacity == expected, "read rounded, bounded numeric opacity");
+        const auto saved = serializeConfigJson(config);
+        check(saved["opacity"].number(-1) == expected && saved["future"].number() == 7 &&
+                  parseConfigJson(saved.dump()).opacity == expected, "round-trip opacity and unknown settings");
+    }
+}
 void compactCompatibility() {
     Fixture f;
     struct Example {
@@ -358,6 +372,7 @@ int runAll() {
     const Case cases[] = {{"JSON round trip", jsonRoundTrip},
                           {"malformed JSON", invalidJson},
                           {"settings compatibility", configRoundTrip},
+                          {"card opacity preference", opacityPreference},
                           {"legacy Claude desktop account migration", legacyClaudeProfiles},
                           {"profile validation", invalidProfile},
                           {"cache compatibility", cacheCompatibility},

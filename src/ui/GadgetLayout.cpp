@@ -79,7 +79,9 @@ PrimaryWindows primaryWindows(const AccountRow& row) {
 struct GadgetBuilder : Builder {
     const AppConfig& cfg;
     const View& v;
-    GadgetBuilder(const AppConfig& config, const View& view) : Builder(view.light), cfg(config), v(view) {}
+    GadgetBuilder(const AppConfig& config, const View& view) : Builder(view.light), cfg(config), v(view) {
+        out.glassOpacity = static_cast<float>(std::clamp(cfg.opacity, 0, 100)) / 100.0f;
+    }
     void quotaPercent(Rect r, const QuotaWindow& w, Align align) {
         auto& pct = text(r, percent(w), 12, Ink::Primary, true, align);
         pct.mono = true;
@@ -129,7 +131,7 @@ struct GadgetBuilder : Builder {
         const Rect pill{right - width, gauge.y + style.bottom - style.height, width, style.height};
         const Rect halo{pill.x - 1.5f, pill.y - 1.5f, pill.w + 3, pill.h + 3};
         if (compact && (halo.x < out.viewport.x || right + 1.5f > out.viewport.x + out.viewport.w)) return;
-        box(halo, Ink::Glass, radius + 1.5f);
+        add(Mark::Box, halo, Ink::Glass, radius + 1.5f).opacity = *out.glassOpacity;
         auto& fill = add(Mark::Box, pill, Ink::Accent, radius);
         if (v.light) fill.rgb = 0x2563eb;
         static constexpr wchar_t digits[] = L"0123456789+";
@@ -143,7 +145,7 @@ struct GadgetBuilder : Builder {
         float y = firstRow;
         for (size_t i = 0; i < cfg.rows.size(); ++i) {
             if (i > 0) {
-                box({11, y + 5, 134, 1}, Ink::Divider);
+                add(Mark::Box, {11, y + 5, 134, 1}, Ink::Divider).opacity = std::min(1.0f, *out.glassOpacity * 2);
                 y += 11;
             }
             const auto& row = cfg.rows[i];

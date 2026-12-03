@@ -4,6 +4,8 @@
 #include "RendererMac.h"
 #include "core/Version.h"
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <stdexcept>
 
 // Status-item actions get the mouse button from NSApp.currentEvent.
@@ -177,6 +179,38 @@ void checkSettingsPointer(MacApp* app) {
         }
     }
 }
+void checkOpacitySlider(MacApp* app, const std::wstring& path) {
+    auto surface = (NSView*)app->card;
+    const auto frame = app->cardPanel.frame;
+    const CGFloat y = actionPoint(app->layout, Action::SetOpacity).y;
+    auto event = [&](CGFloat x, NSEventType type) { return mouse(surface, NSMakePoint(x, y), type); };
+    hover(surface, NSMakePoint(101, y));
+    if (NSCursor.currentCursor != NSCursor.pointingHandCursor)
+        throw std::runtime_error("opacity slider hover cursor");
+    auto checkDrag = [&](int percent) {
+        if (app->model->config.opacity != percent || loadConfigFile(path).opacity != 88 ||
+            app->model->view.pressedAction != Action::SetOpacity || !NSEqualRects(frame, app->cardPanel.frame))
+            throw std::runtime_error("slider must update on press and drag without moving or saving");
+    };
+    [surface mouseDown:event(101, NSEventTypeLeftMouseDown)];
+    checkDrag(0);
+    [surface mouseDragged:event(164, NSEventTypeLeftMouseDragged)];
+    checkDrag(50);
+    [surface mouseDragged:event(260, NSEventTypeLeftMouseDragged)];
+    checkDrag(100);
+    [surface mouseUp:event(260, NSEventTypeLeftMouseUp)];
+    if (loadConfigFile(path).opacity != 100) throw std::runtime_error("slider release must persist");
+    [surface mouseDown:event(101, NSEventTypeLeftMouseDown)];
+    escape(surface);
+    [surface mouseUp:event(101, NSEventTypeLeftMouseUp)];
+    if (app->model->config.opacity != 100 || loadConfigFile(path).opacity != 100)
+        throw std::runtime_error("Escape must restore the slider and ignore the release");
+    click(surface, NSMakePoint(101, y));
+    if (loadConfigFile(path).opacity != 0 || app->cardPanel.contentView.subviews.firstObject.alphaValue != 1 ||
+        !app->cardPanel.hasShadow || app->layout.glass)
+        throw std::runtime_error("zero card opacity must retain the Settings material and shadow");
+}
+
 void checkWidgetControls() {
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     [NSApp finishLaunching];
@@ -196,18 +230,30 @@ void checkWidgetControls() {
     const NSRect normal = panel.frame, work = panel.screen.visibleFrame;
     if (app->layout.width != 156 || NSMaxX(normal) != NSMaxX(work) - 20 || NSMaxY(normal) != NSMaxY(work) - 20)
         throw std::runtime_error("default top-right widget placement");
-    auto effect = (NSVisualEffectView*)panel.contentView;
+    auto container = panel.contentView;
+    auto effect = (NSVisualEffectView*)container.subviews.firstObject;
     if (![effect isKindOfClass:[NSVisualEffectView class]] || effect.material != NSVisualEffectMaterialPopover ||
         effect.blendingMode != NSVisualEffectBlendingModeBehindWindow || effect.state != NSVisualEffectStateActive ||
-        !effect.layer.masksToBounds || effect.layer.cornerRadius != 16 || app->layout.glass)
+        !container.layer.masksToBounds || container.layer.cornerRadius != 16 || app->layout.glass)
         throw std::runtime_error("Normal widget must draw a single clipped native glass surface");
     auto surface = (NSView*)app->card;
-    if (surface.superview != effect || !NSEqualSizes(surface.frame.size, panel.frame.size))
-        throw std::runtime_error("card must fill the panel's visual effect view");
+    if (container.subviews.lastObject != surface || !NSEqualRects(surface.frame, container.bounds) ||
+        !NSEqualRects(effect.frame, container.bounds))
+        throw std::runtime_error("card and effect must fill the container as front and rear siblings");
+    for (int percent : {0, 44, 94, 100, 88}) {
+        app->model->config.opacity = percent;
+        [app arrange];
+        const float tint = percent == 0 ? 1.f / 255.f : percent > 88 ? (percent - 88) / 12.f : 0.f;
+        if (effect.alphaValue != std::min(1., percent / 88.) || surface.alphaValue != 1 ||
+            panel.hasShadow != (percent > 0) || app->layout.glass != (tint > 0) ||
+            (app->layout.glass && app->layout.glassOpacity != tint) ||
+            [container hitTest:NSMakePoint(55, 3)] != surface)
+            throw std::runtime_error("native gadget effect, tint, shadow and input surface at selected opacity");
+    }
     checkToolbarPointer(app);
     click(surface, NSMakePoint(25, 25), 2);
     if (!app->model->config.compact || !loadConfigFile(fixture.path).compact || app->layout.glass ||
-        effect.layer.cornerRadius != 20 || NSMaxY(panel.frame) != NSMaxY(normal) || NSMinX(panel.frame) != NSMinX(normal))
+        container.layer.cornerRadius != 20 || NSMaxY(panel.frame) != NSMaxY(normal) || NSMinX(panel.frame) != NSMinX(normal))
         throw std::runtime_error("double click must persist Compact and keep its pill anchored at top left");
 
     // Drag from the Compact expand control, then release over that same control in its moved window.
@@ -264,14 +310,16 @@ void checkWidgetControls() {
     click(menuView, settingsRow);
     if (app->menuPanel.visible || app->model->view.face != Face::Settings)
         throw std::runtime_error("Settings click did not activate and dismiss the menu");
-    if (effect.layer.cornerRadius != 16 || app->layout.glass || NSMaxY(panel.frame) != NSMaxY(moved))
+    if (container.layer.cornerRadius != 16 || app->layout.glass || NSMaxY(panel.frame) != NSMaxY(moved))
         throw std::runtime_error("Settings native glass and top-edge anchor");
     checkSettingsPointer(app);
+    checkOpacitySlider(app, fixture.path);
     click(surface, actionPoint(app->layout, Action::AlwaysOnTop));
     if (panel.level != NSNormalWindowLevel || app->model->config.alwaysOnTop || loadConfigFile(fixture.path).alwaysOnTop)
         throw std::runtime_error("Settings Always on top must persist and lower the panel");
     click(surface, actionPoint(app->layout, Action::Done));
-    if (app->model->view.face != Face::Gadget || !app->jobs.empty())
+    if (app->model->view.face != Face::Gadget || !app->jobs.empty() || effect.alphaValue != 0 ||
+        surface.alphaValue != 1 || panel.hasShadow)
         throw std::runtime_error("Settings Done hit target and isolated work suppression");
     auto checkVisible = [&](bool visible) {
         if (panel.visible != visible || app->model->config.hidden == visible || loadConfigFile(fixture.path).hidden == visible)
@@ -427,14 +475,85 @@ void checkResetMenu() {
         checkDismissal([&](NSView* menu) { click(menu, actionPoint(app->menuLayout, Action::ConfirmReset)); }, true);
     }
 }
+
+using Pixel = std::array<uint8_t, 4>;
+std::vector<Pixel> renderCard(const Layout& layout, Pixel backdrop) {
+    const int width = std::ceil(2 * layout.width), height = std::ceil(2 * layout.height);
+    std::vector<Pixel> pixels(width * height, backdrop);
+    auto space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    auto context = CGBitmapContextCreate(pixels.data(), width, height, 8, width * sizeof(Pixel), space,
+        static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast) | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!context) throw std::runtime_error("could not create card opacity test bitmap");
+    CGContextTranslateCTM(context, 0, height);
+    CGContextScaleCTM(context, 2, -2);
+    drawLayout(context, layout);
+    CGContextRelease(context);
+    return pixels;
+}
+void checkCardPixels() {
+    AppConfig config;
+    config.rows = {{{ProviderKind::Codex, {}}, {}}};
+    config.rows.front().quota.windows = {{"Week", 0, 0}};
+    View state;
+    constexpr Pixel backdrop{182, 19, 207, 255};
+    for (bool light : {false, true}) {
+        state.light = light;
+        state.face = Face::Gadget;
+        for (bool compact : {false, true}) {
+            config.compact = compact;
+            for (int percent : {0, 50, 88, 100}) {
+                config.opacity = percent;
+                const auto layout = makeLayout(config, state);
+                const int width = std::ceil(2 * layout.width);
+                const auto clear = renderCard(layout, {});
+                const auto colored = renderCard(layout, backdrop);
+                const int sample = 2 * width + width / 2;
+                const int alpha = clear[sample][3];
+                if (std::abs(alpha - std::lround(percent * 2.55)) > 1)
+                    throw std::runtime_error("card background alpha must follow the percentage");
+                for (int channel = 0; channel < 3; ++channel) {
+                    const auto composite = clear[sample][channel] + backdrop[channel] * (1 - alpha / 255.);
+                    if (std::abs(colored[sample][channel] - composite) > 1.5)
+                        throw std::runtime_error("background must composite over a colored desktop");
+                }
+                if (percent != 0) continue;
+                for (Mark mark : {Mark::Arc, Mark::Text}) {
+                    const auto item = std::ranges::find_if(layout.items, [&](const Item& i) {
+                        return i.mark == mark && (mark == Mark::Arc || i.text == L"100%");
+                    });
+                    if (item == layout.items.end()) throw std::runtime_error("missing percentage or gauge fixture");
+                    auto r = item->rect;
+                    if (mark == Mark::Arc) r.h = item->size; // Top of the ring, outside the provider icon.
+                    int opaque = 0;
+                    for (int y = std::ceil(2 * r.y); y < 2 * (r.y + r.h); ++y) {
+                        for (int x = std::ceil(2 * r.x); x < 2 * (r.x + r.w); ++x) {
+                            const auto i = y * width + x;
+                            if (clear[i][3] == 255 && clear[i] == colored[i]) ++opaque;
+                        }
+                    }
+                    if (opaque < 5) throw std::runtime_error("ring and percentage must retain opaque pixels at zero");
+                }
+            }
+        }
+        config.opacity = 0;
+        state.face = Face::Settings;
+        const auto settings = makeLayout(config, state);
+        const int width = std::ceil(2 * settings.width);
+        const int alpha = renderCard(settings, {})[2 * width + width / 2][3];
+        if (std::abs(alpha - 255 * paletteColor(Ink::Glass, light).a) > 1)
+            throw std::runtime_error("Settings must keep its fixed glass opacity");
+    }
+}
 }
 void macPresentationTests() {
     testMacRenderer();
+    checkCardPixels();
     const AppConfig config;
     const auto settings = makeSettingsLayout(config, {});
     if (std::any_of(settings.items.begin(), settings.items.end(), [](const Item& i) { return i.text == L"Close"; }))
         throw std::runtime_error("redundant Close in macOS Settings");
-    for (const auto* label : {L"Settings", L"Theme", L"Always on top", L"Launch at login", L"Auto-update", appVersionWide.data(), L"Check", L"Quit"})
+    for (const auto* label : {L"Settings", L"Theme", L"Opacity", L"Always on top", L"Launch at login", L"Auto-update", appVersionWide.data(), L"Check", L"Quit"})
         if (std::none_of(settings.items.begin(), settings.items.end(), [&](const Item& i){ return i.text == label; }))
             throw std::runtime_error("macOS Settings labels");
     for (bool compact : {false, true}) {

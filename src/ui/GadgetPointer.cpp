@@ -5,6 +5,7 @@
 namespace qg {
 
 void GadgetWindow::releasePointer() {
+    if (pressed.action == Action::SetOpacity) model.finishOpacity(false);
     captured = false;
     pressed = {};
     model.view.setPointer({});
@@ -70,7 +71,7 @@ void GadgetWindow::hoverBarLeave() {
     }
 }
 bool GadgetWindow::movable(Action action) const {
-    return model.view.face == Face::Gadget || action == Action::Surface;
+    return action != Action::SetOpacity && (model.view.face == Face::Gadget || action == Action::Surface);
 }
 void GadgetWindow::mouseMove(LPARAM lp) {
     if (!captured) {
@@ -84,6 +85,10 @@ void GadgetWindow::mouseMove(LPARAM lp) {
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd, HOVER_DEFAULT};
         if (!tooltip.visible()) track.dwFlags |= TME_HOVER;
         TrackMouseEvent(&track);
+        return;
+    }
+    if (pressed.action == Action::SetOpacity) {
+        if (model.dragOpacity(dips(GET_X_LPARAM(lp)))) arrange();
         return;
     }
     updatePointer(hit(lp));
@@ -109,13 +114,17 @@ void GadgetWindow::mouseUp(LPARAM lp) {
     if (!Rect{0, 0, layout.width, layout.height}.contains(dips(GET_X_LPARAM(lp)), dips(GET_Y_LPARAM(lp))))
         model.view.hovered = false;
     const bool savePosition = moved && movable(pressed.action);
-    if (model.view.reorder.dragging()) {
+    const bool slider = pressed.action == Action::SetOpacity;
+    if (slider) {
+        model.dragOpacity(dips(GET_X_LPARAM(lp)));
+        model.finishOpacity(true);
+    } else if (model.view.reorder.dragging()) {
         model.view.reorder.move(dips(GET_Y_LPARAM(lp)) - layout.cards.front().y, grabOffset, steadyMillis());
         const auto now = steadyMillis();
         model.commitAccountReorder(now);
         settings.animationFrame(now);
     }
-    bool click = !moved && released.action == pressed.action && released.index == pressed.index;
+    bool click = !slider && !moved && released.action == pressed.action && released.index == pressed.index;
     releasePointer();
     hoverBarLeave();
     if (click) activate(released);

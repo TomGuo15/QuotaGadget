@@ -230,8 +230,11 @@ struct Renderer::State {
         const bool light = layout.light;
         target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         if (layout.glass) {
+            auto glass = d2dColor(layout.glassInk, light);
+            // A nonzero alpha keeps the rounded card hit-testable on both Windows presentation paths.
+            if (layout.glassOpacity) glass.a = std::max(1.0f / 255.0f, *layout.glassOpacity);
             brush->SetOpacity(1);
-            brush->SetColor(d2dColor(layout.glassInk, light));
+            brush->SetColor(glass);
             target->FillRoundedRectangle(rounded({0, 0, layout.width, layout.height}, layout.cornerRadius),
                                          brush.Get());
         }

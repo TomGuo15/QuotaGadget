@@ -160,6 +160,33 @@ void accountChanges() {
           "successful removal and setting change survive a reload");
 }
 
+void opacityGesture() {
+    Fixture f;
+    f.options.isolated = true;
+    AppModel model(f.options);
+    model.beginOpacity(95);
+    check(model.config.opacity == 0 && !fileExists(f.options.config), "slider press previews the minimum immediately");
+    check(model.dragOpacity(164) && model.config.opacity == 50 && !model.dragOpacity(164.1f) &&
+              !fileExists(f.options.config), "dragging updates the preview when the rounded percentage changes");
+    check(model.toggleSetting(model.config.compact) && loadConfigFile(f.options.config).opacity == 88 &&
+              model.config.opacity == 50, "unrelated saves preserve the committed opacity during a drag");
+    check(model.dragOpacity(240) && model.config.opacity == 100 && loadConfigFile(f.options.config).opacity == 88,
+          "captured drag clamps beyond the right endpoint without saving");
+    model.finishOpacity(true);
+    check(loadConfigFile(f.options.config).opacity == 100, "release persists the final percentage");
+    model.beginOpacity(101);
+    model.finishOpacity(false);
+    check(model.config.opacity == 100 && loadConfigFile(f.options.config).opacity == 100,
+          "cancellation restores the last committed opacity");
+    model.options.config = joinPath(f.home, L"blocked");
+    createDirectories(model.options.config);
+    model.finishOpacity(true);
+    check(model.view.status.empty(), "unpaired release does not attempt to save");
+    model.beginOpacity(164);
+    model.finishOpacity(true);
+    check(model.config.opacity == 100 && !model.view.status.empty(), "failed save reverts the live preview");
+}
+
 void signInAndCliUpdates() {
     Fixture f;
     f.options.isolated = true;
@@ -239,6 +266,7 @@ void appModelTests() {
     savedResetSelection();
     mergeFetches();
     accountChanges();
+    opacityGesture();
     signInAndCliUpdates();
 }
 } // namespace qg::test

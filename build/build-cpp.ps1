@@ -77,7 +77,8 @@ try {
         $previewNames = 'dark-radial','dark-radial-hover','dark-compact','dark-settings','dark-menu',
                         'light-radial','light-radial-hover','light-compact','light-settings','light-menu','icon-b1-sheet',
                         'dark-tooltip-normal','light-tooltip-normal','dark-tooltip-compact','light-tooltip-compact',
-                        'dark-reset-menu','light-reset-menu','dark-reset-confirm','light-reset-confirm','dark-card','light-card'
+                        'dark-reset-menu','light-reset-menu','dark-reset-confirm','light-reset-confirm','dark-card','light-card',
+                        'opacity-showcase'
         foreach ($name in $previewNames) {
             if (!(Test-Path -LiteralPath (Join-Path $previewDir "$name.png"))) { throw "Missing preview $name.png" }
         }

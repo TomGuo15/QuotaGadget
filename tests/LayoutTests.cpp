@@ -310,7 +310,19 @@ void layoutTests() {
     require(back.action == Action::Done && back.tip == L"Back" && !hasAction(layout, Action::Hide), "Back header and quiet footer");
     const auto hasItem = [&](auto predicate) { return std::any_of(layout.items.begin(), layout.items.end(), predicate); };
     require(hasItem([](const Item& i) { return i.radius == 10 && i.ink == Ink::Tonal && i.rect.x == 14 &&
-                                              i.rect.w == 258 && i.rect.h == 4 * 34; }), "four grouped preference rows");
+                                              i.rect.w == 258 && i.rect.h == 5 * 34; }), "five grouped preference rows");
+    const auto slider = std::find_if(layout.regions.begin(), layout.regions.end(),
+                                     [](const Region& r) { return r.hit.action == Action::SetOpacity; });
+    require(slider != layout.regions.end(), "Settings exposes the opacity slider");
+    const float sliderY = slider->rect.y + 17;
+    require(sameBounds(slider->rect, {94, sliderY - 17, 140, 34}) &&
+                layout.hit(150, sliderY - 34).action == Action::ThemeAuto &&
+                layout.hit(94, sliderY).action == Action::SetOpacity &&
+                layout.hit(233, sliderY).action == Action::SetOpacity &&
+                layout.hit(234, sliderY).action == Action::Surface,
+            "the slider has thumb-sized hit margins immediately below Theme");
+    require(hasItem([](const Item& i) { return i.text == L"88%" && i.mono && i.align == Align::Right; }),
+            "Settings shows the current opacity as a tabular percentage");
     require(hasItem([&](const Item& i) { return i.text == L"Always on top" &&
             layout.hit(i.rect.x + 1, i.rect.y + i.rect.h / 2).action == Action::AlwaysOnTop; }),
             "Always on top label toggles the setting");

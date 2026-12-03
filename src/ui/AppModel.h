@@ -37,11 +37,15 @@ struct AppModel {
     std::optional<ConsumeResetTask> prepareReset(bool fetching);
 
     bool toggleSetting(bool&);
+    void beginOpacity(float dipX);
+    bool dragOpacity(float dipX);
+    void finishOpacity(bool commit);
     bool toggleAutoUpdate();
     bool setTheme(Action, bool rollbackOnFailure);
     bool toggleStartup(bool (*setStartup)(bool), std::wstring_view failureMessage);
 
 private:
+    std::optional<int> opacityAtPress;
     std::optional<AccountSpec> resetTarget;
     std::string resetEmail;
     std::string resetAccountId;

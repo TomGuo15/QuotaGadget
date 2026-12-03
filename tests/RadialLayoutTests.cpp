@@ -143,33 +143,76 @@ void renderedInkContrast(bool light) {
     });
     config.rows = {
         {{ProviderKind::Codex, {}}, {}}, {{ProviderKind::Claude, {}}, {}}, {{ProviderKind::Antigravity, {}}, {}}};
+    config.rows.front().quota.windows = {{"Week", 0, 0}};
+    config.rows.front().quota.savedResets = 1;
     constexpr std::array surfaces{std::pair{Face::Gadget, false}, std::pair{Face::Gadget, true},
                                   std::pair{Face::Settings, false}};
     for (const auto& [face, compact] : surfaces) {
         config.compact = compact;
         view.face = face;
         view.maxHeight = 400;
-        const auto surface = makeLayout(config, view);
-        if (face == Face::Gadget)
-            require(surface.cards.empty() && std::none_of(surface.regions.begin(), surface.regions.end(),
-                                                          [](const Region& region) {
-                                                              return region.hit.action == Action::ReorderAccount;
-                                                          }),
-                    "both gadget modes leave account reordering to Settings");
-        const int right = static_cast<int>(surface.width * 2) - 1,
-                  bottom = static_cast<int>(surface.height * 2) - 1;
-        target->BeginDraw();
-        target->Clear(D2D1::ColorF(0, 0.f));
-        const auto drawn = renderer.draw(target.Get(), surface);
-        require(SUCCEEDED(target->EndDraw()) && SUCCEEDED(drawn), "draw transparent gadget or Settings");
-        require(sample(0, 0)[3] == 0 && sample(right, 0)[3] == 0 && sample(0, bottom)[3] == 0 &&
-                    sample(right, bottom)[3] == 0,
-                "all four surface corners are transparent");
-        const auto glass = sample(3, bottom / 2);
-        require(std::abs(glass[3] - (light ? .88 : .86) * 255) <= 1 && sample(0, bottom / 2) == glass &&
-                    sample(right, bottom / 2) == glass && sample(right / 2, 0) == glass &&
-                    sample(right / 2, bottom) == glass,
-                "glass has the same color and opacity at all four edges, with no perimeter stroke");
+        for (int opacity : {0, 25, 50, 88, 100}) {
+            config.opacity = opacity;
+            const auto surface = makeLayout(config, view);
+            const int right = static_cast<int>(surface.width * 2) - 1,
+                      bottom = static_cast<int>(surface.height * 2) - 1;
+            const auto render = [&](D2D1_COLOR_F backdrop) {
+                target->BeginDraw();
+                target->Clear(backdrop);
+                const auto drawn = renderer.draw(target.Get(), surface);
+                require(SUCCEEDED(target->EndDraw()) && SUCCEEDED(drawn), "draw gadget or Settings");
+            };
+            render(D2D1::ColorF(0, 0.f));
+            require(sample(0, 0)[3] == 0 && sample(right, 0)[3] == 0 && sample(0, bottom)[3] == 0 &&
+                        sample(right, bottom)[3] == 0,
+                    "all four surface corners are transparent");
+            const auto glass = sample(3, bottom / 2);
+            const int expectedAlpha = face == Face::Settings
+                                          ? (light ? 224 : 219)
+                                          : std::max(1, static_cast<int>(std::lround(255 * opacity / 100.0)));
+            require(std::abs(glass[3] - expectedAlpha) <= 1 && glass[3] > 0 &&
+                        sample(0, bottom / 2) == glass && sample(right, bottom / 2) == glass &&
+                        sample(right / 2, 0) == glass && sample(right / 2, bottom) == glass,
+                    "gadget follows the slider and Settings retains its glass at all four edges");
+            if (face == Face::Settings) continue;
+            if (opacity == 0 || opacity == 100)
+                require(glass[3] == expectedAlpha, "hit-testable transparent glass and fully opaque endpoints");
+            require(surface.cards.empty() && std::ranges::none_of(surface.regions, [](const Region& region) {
+                        return region.hit.action == Action::ReorderAccount;
+                    }), "both gadget modes leave account reordering to Settings");
+            for (const auto& item : surface.items) {
+                if (item.mark == Mark::Box && item.ink == Ink::Glass)
+                    require(item.opacity == static_cast<float>(opacity) / 100, "badge halo fades with the glass");
+                if (item.ink == Ink::Divider)
+                    require(item.opacity == std::min(1.f, static_cast<float>(opacity) / 50),
+                            "row dividers fade below 50 percent");
+            }
+
+            const auto arc = std::ranges::find(surface.items, Mark::Arc, &Item::mark);
+            require(arc != surface.items.end(), "gadget contains a quota ring");
+            const int arcX = static_cast<int>(2 * arc->rect.x + arc->rect.w);
+            const int arcY = static_cast<int>(2 * arc->rect.y + arc->rect.h - 2 * arc->radius);
+            auto stroke = opaque(quotaGradient(light, 1, true));
+            std::swap(stroke[0], stroke[2]); // WIC reads BGRA.
+            require(sample(arcX, arcY) == stroke, "ring retains its full color and alpha");
+
+            const auto label = textItem(surface, L"100%").rect;
+            const WICRect crop{static_cast<int>(2 * label.x), static_cast<int>(2 * label.y),
+                               static_cast<int>(2 * label.w), static_cast<int>(2 * label.h)};
+            std::vector<Rgba> glyphs(crop.Width * crop.Height);
+            require(SUCCEEDED(bitmap->CopyPixels(&crop, crop.Width * 4, static_cast<UINT>(glyphs.size() * 4),
+                                                 reinterpret_cast<BYTE*>(glyphs.data()))), "read percentage glyphs");
+            auto ink = opaque(quotaGradient(light, 1));
+            std::swap(ink[0], ink[2]);
+            require(std::ranges::find(glyphs, ink) != glyphs.end(), "percentage retains fully opaque ink");
+
+            render(D2D1::ColorF(0x4080c0));
+            const auto composed = sample(3, bottom / 2);
+            constexpr std::array<int, 3> backdrop{0xc0, 0x80, 0x40};
+            for (size_t i = 0; i < backdrop.size(); ++i)
+                require(std::abs(composed[i] - glass[i] - backdrop[i] * (1 - glass[3] / 255.0)) <= 2,
+                        "desktop color shows through the card according to its opacity");
+        }
     }
     target->BeginDraw();
     target->Clear(D2D1::ColorF(light ? 0xeef2f8 : 0x1c1f27));

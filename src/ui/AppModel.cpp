@@ -17,13 +17,35 @@ AppModel::AppModel(AppOptions opt)
 }
 
 bool AppModel::saveConfigChecked() {
+    // An unrelated settings write during a drag must persist the committed opacity.
+    const int liveOpacity = config.opacity;
+    config.opacity = opacityAtPress.value_or(liveOpacity);
+    bool saved = false;
     try {
         saveConfigFile(options.config, config);
-        return true;
+        saved = true;
     } catch (...) {
         view.status = L"Could not save settings. Check folder permissions.";
-        return false;
     }
+    config.opacity = liveOpacity;
+    return saved;
+}
+
+void AppModel::beginOpacity(float dipX) {
+    if (!opacityAtPress) opacityAtPress = config.opacity;
+    dragOpacity(dipX);
+}
+bool AppModel::dragOpacity(float dipX) {
+    const int next = opacityFromSliderDip(dipX);
+    if (!opacityAtPress || next == config.opacity) return false;
+    config.opacity = next;
+    return true;
+}
+void AppModel::finishOpacity(bool commit) {
+    if (!opacityAtPress) return;
+    const int original = *opacityAtPress;
+    opacityAtPress.reset();
+    if (!commit || !saveConfigChecked()) config.opacity = original;
 }
 void AppModel::saveCacheChecked() {
     try {

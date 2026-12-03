@@ -10,7 +10,7 @@ std::wstring_view View::tooltip(Hit target) const {
 }
 
 bool View::setPointer(Hit target, Hit down) {
-    if (target.action != down.action || target.index != down.index) down = {};
+    if (down.action != Action::SetOpacity && (target.action != down.action || target.index != down.index)) down = {};
     const int row = face == Face::Gadget && target.action == Action::Detail ? target.index : -1;
     if (hoveredAction == target.action && hoveredIndex == target.index && hoveredRow == row &&
         pressedAction == down.action && pressedIndex == down.index) return false;

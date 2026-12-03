@@ -24,6 +24,7 @@ enum class Action {
     ThemeAuto,
     ThemeDark,
     ThemeLight,
+    SetOpacity,
     AutoUpdateClis,
     UpdateClis,
     Hide,
@@ -110,6 +111,7 @@ struct Layout {
     float width = 286, height{}, maxScroll{}, scroll{};
     bool light{}, glass = true;
     Ink glassInk = Ink::Glass;
+    std::optional<float> glassOpacity;
     float cornerRadius = 16;
     Rect viewport;
     std::vector<Item> items;
@@ -136,5 +138,6 @@ std::string_view shortAccountLabel(const std::vector<AccountRow>&, size_t index)
 std::wstring formatTraySummary(const std::vector<AccountRow>&, size_t maxChars = 127);
 std::wstring quotaWindowLabel(std::string_view name);
 Layout makeSettingsLayout(const AppConfig&, const View&);
+int opacityFromSliderDip(float dipX);
 
 } // namespace qg

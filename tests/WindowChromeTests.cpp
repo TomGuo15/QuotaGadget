@@ -1,5 +1,6 @@
 #include "ui/GadgetWindow.h"
 #include "ProviderFixtures.h"
+#include <algorithm>
 #include <dwmapi.h>
 #include <objbase.h>
 #include <stdexcept>
@@ -62,7 +63,11 @@ void windowChrome() {
     require(selection() == Action::Settings, "toolbar posts the matching Settings click");
     bar.hide();
 
-    const auto config = joinPath(joinPath(temporaryDirectory(), randomPathId()), L"accounts.json");
+    struct SettingsFixture {
+        std::wstring home = joinPath(temporaryDirectory(), randomPathId());
+        ~SettingsFixture() { removeTemporaryTree(home); }
+    } fixture;
+    const auto config = joinPath(fixture.home, L"accounts.json");
     GadgetWindow card({config, true, true});
     card.hwnd = popup.hwnd;
     card.model.config.rows.push_back({{ProviderKind::Codex, {}}, {}});
@@ -104,6 +109,27 @@ void windowChrome() {
     GetWindowRect(popup.hwnd, &inSettings);
     require(inSettings.left < before.left && inSettings.top < before.top,
             "Settings shifts inward to stay on screen");
+    const auto slider = std::find_if(card.layout.regions.begin(), card.layout.regions.end(),
+                                     [](const Region& r) { return r.hit.action == Action::SetOpacity; });
+    require(slider != card.layout.regions.end(), "native Settings contains the opacity slider");
+    const int sliderY = card.pixels(slider->rect.y + 17);
+    const auto sliderPoint = [&](float x) { return MAKELPARAM(card.pixels(x), sliderY); };
+    card.message(WM_LBUTTONDOWN, MK_LBUTTON, sliderPoint(101));
+    require(card.model.config.opacity == 0 && !fileExists(config), "slider click previews zero on press");
+    card.message(WM_MOUSEMOVE, MK_LBUTTON, sliderPoint(164));
+    require(card.model.config.opacity == 50 && !fileExists(config), "slider drag previews half opacity");
+    card.message(WM_MOUSEMOVE, MK_LBUTTON, sliderPoint(250));
+    require(card.model.config.opacity == 100 && !fileExists(config), "captured slider reaches full opacity");
+    card.message(WM_LBUTTONUP, 0, sliderPoint(250));
+    GetWindowRect(popup.hwnd, &after);
+    require(Json::parse(readFileBytes(config))["opacity"].number() == 100 && EqualRect(&inSettings, &after) &&
+                !card.model.config.left && !card.model.config.top,
+            "releasing outside the slider saves opacity and preserves the native window position");
+    card.message(WM_LBUTTONDOWN, MK_LBUTTON, sliderPoint(164));
+    card.message(WM_CAPTURECHANGED, 0, 0);
+    card.message(WM_LBUTTONUP, 0, sliderPoint(164));
+    require(card.model.config.opacity == 100 && Json::parse(readFileBytes(config))["opacity"].number() == 100,
+            "losing capture rolls the slider back and ignores a late release");
     card.model.view.setFace(Face::Gadget);
     card.arrange(true);
     GetWindowRect(popup.hwnd, &after);

@@ -37,6 +37,14 @@ void hideChild(NSPanel* p) {
     [p.parentWindow removeChildWindow:p];
     [p orderOut:nil];
 }
+Layout cardLayout(const AppConfig& config, const View& state) {
+    auto layout = makeLayout(config, state);
+    // Native glass supplies the background through 88%. Tint above it up to solid,
+    // or retain a single alpha step at zero so the window still receives input.
+    layout.glass = state.face == Face::Gadget && (config.opacity == 0 || config.opacity > 88);
+    if (layout.glass) layout.glassOpacity = config.opacity == 0 ? 1.f / 255.f : (config.opacity - 88) / 12.f;
+    return layout;
+}
 NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* compactCard) {
     CGFloat y = anchor.y - menu.height;
     if (compactCard) {
@@ -156,7 +164,10 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
     originAtPress = self.window.frame.origin;
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     pressed = drawing->hit(p.x, p.y);
-    if (pressed.action == Action::ReorderAccount) {
+    if (pressed.action == Action::SetOpacity) {
+        owner->model->beginOpacity(p.x);
+        [owner arrange];
+    } else if (pressed.action == Action::ReorderAccount) {
         const auto i = pressed.index;
         grab = p.y - drawing->cards.at(i).y - owner->model->view.reorder.offset(i);
         owner->model->view.reorder.begin(owner->model->config.rows.size(), i);
@@ -167,7 +178,10 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
 - (void)mouseDragged:(NSEvent*)event {
     if (!trackingPress) return;
     auto owner = app;
-    if (owner->model->view.reorder.dragging() && !drawing->cards.empty()) {
+    if (pressed.action == Action::SetOpacity) {
+        NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+        if (owner->model->dragOpacity(p.x)) [owner arrange];
+    } else if (owner->model->view.reorder.dragging() && !drawing->cards.empty()) {
         NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
         owner->model->view.reorder.move(p.y - drawing->cards.front().y, grab, steadyMillis());
         [owner arrange];
@@ -186,6 +200,14 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
     auto owner = app;
     const Hit down = pressed;
     pressed = {};
+    if (down.action == Action::SetOpacity) {
+        NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+        owner->model->dragOpacity(p.x);
+        owner->model->finishOpacity(true);
+        [owner arrange];
+        [self mouseMoved:event];
+        return;
+    }
     if (moved) {
         moved = false;
         owner->placedTopLeft.reset();
@@ -215,6 +237,7 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
     (void)sender;
     auto owner = app;
     if (moved) [self.window setFrameOrigin:originAtPress];
+    if (pressed.action == Action::SetOpacity) owner->model->finishOpacity(false);
     if (owner->model->view.reorder.dragging()) {
         owner->model->view.reorder.finish(false, steadyMillis());
         [owner animate];
@@ -244,6 +267,7 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
 
 @implementation MacApp {
     Layout detail;
+    NSVisualEffectView* cardEffect;
     id localClicks, globalClicks;
     int64_t nextRefresh;
 }
@@ -256,15 +280,18 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
     card = [GadgetView new];
     card->app = self;
     card->drawing = &layout;
-    NSVisualEffectView* effect = [NSVisualEffectView new];
-    effect.material = NSVisualEffectMaterialPopover;
-    effect.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    effect.state = NSVisualEffectStateActive;
-    effect.wantsLayer = YES;
-    effect.layer.masksToBounds = YES;
-    [effect addSubview:card];
+    NSView* container = [NSView new];
+    container.wantsLayer = YES;
+    container.layer.masksToBounds = YES;
+    cardEffect = [NSVisualEffectView new];
+    cardEffect.material = NSVisualEffectMaterialPopover;
+    cardEffect.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    cardEffect.state = NSVisualEffectStateActive;
+    [container addSubview:cardEffect];
+    [container addSubview:card];
     card.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    cardPanel = panel(effect, YES);
+    cardEffect.autoresizingMask = card.autoresizingMask;
+    cardPanel = panel(container, YES);
     cardPanel.level = model->config.alwaysOnTop ? NSFloatingWindowLevel : NSNormalWindowLevel;
     cardPanel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
     bar = [GadgetView new];
@@ -354,8 +381,8 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
     state.light = config.lightTheme([appearance isEqualToString:NSAppearanceNameAqua]);
     NSAppearance* appearanceForTheme = [NSAppearance appearanceNamed:state.light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
     if (cardPanel.appearance != appearanceForTheme) cardPanel.appearance = appearanceForTheme;
-    layout = makeLayout(config, state);
-    layout.glass = false;
+    layout = cardLayout(config, state);
+    cardEffect.alphaValue = state.face == Face::Settings ? 1.0 : std::min(1.0, config.opacity / 88.0);
     state.scroll = layout.scroll;
     if (firstLayout && (!config.left || !config.top))
         topLeft = NSMakePoint(NSMaxX(work) - layout.width - 20, NSMaxY(work) - 20);
@@ -373,8 +400,10 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
     }
     const bool resized = !NSEqualSizes(frame.size, cardPanel.frame.size);
     if (!NSEqualRects(frame, cardPanel.frame)) [cardPanel setFrame:frame display:YES];
-    if (resized || cardPanel.contentView.layer.cornerRadius != layout.cornerRadius) {
+    const BOOL shadow = state.face == Face::Settings || config.opacity > 0;
+    if (resized || cardPanel.contentView.layer.cornerRadius != layout.cornerRadius || cardPanel.hasShadow != shadow) {
         cardPanel.contentView.layer.cornerRadius = layout.cornerRadius;
+        cardPanel.hasShadow = shadow;
         [cardPanel invalidateShadow];
     }
     card.needsDisplay = YES;
@@ -400,8 +429,7 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
     const auto tip = state.tooltip(hit);
     card.toolTip = tip.empty() ? nil : stringValue(tip);
     if (state.setPointer(hit, card->pressed)) {
-        layout = makeLayout(config, state);
-        layout.glass = false;
+        layout = cardLayout(config, state);
         card.needsDisplay = YES;
     }
     const NSRect owner = [card.window convertRectToScreen:[card convertRect:card.bounds toView:nil]];
@@ -441,6 +469,7 @@ NSPoint menuOrigin(NSPoint anchor, NSRect work, const Layout& menu, NSWindow* co
 }
 - (void)setCardVisible:(BOOL)visible {
     const bool hidden = !visible;
+    if (hidden && card->pressed.action == Action::SetOpacity) model->finishOpacity(false);
     if (statusItem && model->config.hidden != hidden) {
         model->config.hidden = hidden;
         model->saveConfigChecked();

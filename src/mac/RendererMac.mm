@@ -30,10 +30,10 @@ void fillRounded(CGContextRef context, CGRect rect, CGFloat radius) {
     CGContextFillPath(context);
 }
 
-void ink(CGContextRef context, Ink color, bool light, bool opaque = false) {
+void ink(CGContextRef context, Ink color, bool light, std::optional<float> alpha = {}) {
     const auto c = paletteColor(color, light);
-    CGContextSetRGBFillColor(context, c.r, c.g, c.b, opaque ? 1 : c.a);
-    CGContextSetRGBStrokeColor(context, c.r, c.g, c.b, opaque ? 1 : c.a);
+    CGContextSetRGBFillColor(context, c.r, c.g, c.b, alpha.value_or(c.a));
+    CGContextSetRGBStrokeColor(context, c.r, c.g, c.b, alpha.value_or(c.a));
 }
 
 void rgb(CGContextRef context, uint32_t color) {
@@ -262,7 +262,7 @@ CGPoint macTooltipOrigin(CGRect owner, CGRect visibleFrame, CGSize tooltip, bool
 void drawLayout(CGContextRef context, const Layout& layout) {
     CGContextSaveGState(context);
     if (layout.glass) {
-        ink(context, layout.glassInk, layout.light);
+        ink(context, layout.glassInk, layout.light, layout.glassOpacity);
         fillRounded(context, CGRectMake(0, 0, layout.width, layout.height), layout.cornerRadius);
     }
     for (const auto& item : layout.items) {
@@ -279,7 +279,7 @@ void drawLayout(CGContextRef context, const Layout& layout) {
         case Mark::Shadow: {
             auto shadow = owned(CGColorCreateGenericRGB(0, 0, 0, layout.light ? .18 : .36));
             CGContextSetShadowWithColor(context, CGSizeMake(0, 2), 4, shadow.get());
-            ink(context, Ink::Glass, layout.light, true);
+            ink(context, Ink::Glass, layout.light, 1.f);
             fillRounded(context, bounds(item.rect), item.radius);
             break;
         }

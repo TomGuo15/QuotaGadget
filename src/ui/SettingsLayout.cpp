@@ -1,8 +1,12 @@
 #include "LayoutBuilder.h"
 #include "core/Version.h"
+#include <algorithm>
+#include <cmath>
 
 namespace qg {
 namespace {
+constexpr float sliderX = 101, sliderWidth = 126;
+
 struct SettingsBuilder : Builder {
     const AppConfig& cfg;
     const View& v;
@@ -61,6 +65,22 @@ struct SettingsBuilder : Builder {
             region(r, action);
             x += r.w;
         }
+    }
+    void opacityRow(float y) {
+        box({26, y, 234, 1}, Ink::Divider);
+        text({26, y, 68, 34}, L"Opacity");
+        text({230, y, 37, 34}, std::to_wstring(cfg.opacity) + L"%", 11, Ink::SecondaryText, false, Align::Right).mono = true;
+        const float fill = sliderWidth * cfg.opacity / 100;
+        box({sliderX, y + 15, sliderWidth, 4}, Ink::Track, 2);
+        if (fill > 0) box({sliderX, y + 15, fill, 4}, Ink::Accent, 2);
+        float radius = over(Action::SetOpacity) || down(Action::SetOpacity) ? 8.f : 7.f;
+        const float x = sliderX + fill, centerY = y + 17;
+        if (v.light) {
+            box({x - radius, centerY - radius, 2 * radius, 2 * radius}, Ink::Accent, radius);
+            radius -= 1;
+        }
+        box({x - radius, centerY - radius, 2 * radius, 2 * radius}, v.light ? Ink::White : Ink::LightInk, radius);
+        region({94, y, 140, 34}, Action::SetOpacity);
     }
     void preference(float y, const wchar_t* label, bool on, Action action) {
         box({26, y, 234, 1}, Ink::Divider);
@@ -148,8 +168,9 @@ struct SettingsBuilder : Builder {
 #else
         constexpr auto startupLabel = L"Start with Windows";
 #endif
-        box({14, y, 258, 4 * 34}, Ink::Tonal, 10);
+        box({14, y, 258, 5 * 34}, Ink::Tonal, 10);
         themeRow(y);
+        opacityRow(y += 34);
         preference(y += 34, L"Always on top", cfg.alwaysOnTop, Action::AlwaysOnTop);
         preference(y += 34, startupLabel, cfg.launchAtStartup, Action::ToggleStartup);
         preference(y += 34, L"Auto-update", cfg.autoUpdateClis, Action::AutoUpdateClis);
@@ -161,6 +182,11 @@ struct SettingsBuilder : Builder {
     }
 };
 } // namespace
+
+int opacityFromSliderDip(float dipX) {
+    const float fraction = std::clamp((dipX - sliderX) / sliderWidth, 0.f, 1.f);
+    return static_cast<int>(std::lround(fraction * 100));
+}
 
 Layout makeSettingsLayout(const AppConfig& config, const View& view) {
     SettingsBuilder builder(config, view);

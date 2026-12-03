@@ -45,15 +45,10 @@ void writePng(IWICImagingFactory* wic, IWICBitmap* bitmap, const std::wstring& p
     check(frame->Commit());
     check(encoder->Commit());
 }
-void savePreviewPng(Renderer& renderer, const Layout& layout, const std::wstring& path,
-                    const Layout* popup = nullptr, D2D1_POINT_2F offset = {}, float dpi = 192) {
-    auto wic = imaging();
+ComPtr<ID2D1RenderTarget> previewTarget(IWICImagingFactory* wic, ComPtr<IWICBitmap>& bitmap,
+                                        float width, float height, float dpi) {
     ComPtr<ID2D1Factory> d2d;
     check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()));
-    ComPtr<IWICBitmap> bitmap;
-    const float x = std::min(0.0f, offset.x), y = std::min(0.0f, offset.y);
-    const float width = std::max(layout.width, popup ? offset.x + popup->width : 0) - x;
-    const float height = std::max(layout.height, popup ? offset.y + popup->height : 0) - y;
     const auto scale = dpi / 96;
     check(wic->CreateBitmap(static_cast<UINT>(std::ceil(width * scale)), static_cast<UINT>(std::ceil(height * scale)),
                             GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bitmap));
@@ -65,6 +60,16 @@ void savePreviewPng(Renderer& renderer, const Layout& layout, const std::wstring
                                      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
                                      dpi, dpi),
         &target));
+    return target;
+}
+void savePreviewPng(Renderer& renderer, const Layout& layout, const std::wstring& path,
+                    const Layout* popup = nullptr, D2D1_POINT_2F offset = {}, float dpi = 192) {
+    const float x = std::min(0.0f, offset.x), y = std::min(0.0f, offset.y);
+    const float width = std::max(layout.width, popup ? offset.x + popup->width : 0) - x;
+    const float height = std::max(layout.height, popup ? offset.y + popup->height : 0) - y;
+    auto wic = imaging();
+    ComPtr<IWICBitmap> bitmap;
+    auto target = previewTarget(wic.Get(), bitmap, width, height, dpi);
     target->BeginDraw();
     target->Clear(D2D1::ColorF(0, 0));
     // Composite the glass over a neutral desktop while keeping the corners transparent.
@@ -84,6 +89,67 @@ void savePreviewPng(Renderer& renderer, const Layout& layout, const std::wstring
     }
     check(target->EndDraw());
     check(hr);
+    renderer.detach();
+    target.Reset();
+    writePng(wic.Get(), bitmap.Get(), path, dpi);
+}
+
+void saveOpacityShowcase(Renderer& renderer, const std::wstring& path) {
+    AppConfig config;
+    View view;
+    populatePreviewSample(config, view);
+    config.theme = "dark";
+    view.face = Face::Settings;
+    const auto settings = makeLayout(config, view);
+    view.face = Face::Gadget;
+    const auto cardHeight = makeLayout(config, view).height;
+    constexpr float dpi = 192, margin = 24, column = 180, caption = 28;
+    const float row = cardHeight + caption + 12;
+    const float settingsX = margin + 2 * column;
+    const float width = settingsX + settings.width + margin;
+    const float height = 2 * margin + std::max(2 * row - 12, settings.height);
+    auto wic = imaging();
+    ComPtr<IWICBitmap> bitmap;
+    auto target = previewTarget(wic.Get(), bitmap, width, height, dpi);
+    target->BeginDraw();
+    // A continuous desktop gradient makes the boundary of each translucent card visible.
+    const D2D1_GRADIENT_STOP stops[]{{0, D2D1::ColorF(0x254862)}, {.5f, D2D1::ColorF(0x356a78)},
+                                     {1, D2D1::ColorF(0x493c65)}};
+    ComPtr<ID2D1GradientStopCollection> colors;
+    check(target->CreateGradientStopCollection(stops, ARRAYSIZE(stops), &colors));
+    ComPtr<ID2D1LinearGradientBrush> sky;
+    check(target->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0, 0}, {width, height}),
+                                             colors.Get(), &sky));
+    target->FillRectangle({0, 0, width, height}, sky.Get());
+    ComPtr<ID2D1SolidColorBrush> ridge;
+    check(target->CreateSolidColorBrush(D2D1::ColorF(0x91b5ad, .22f), &ridge));
+    target->FillEllipse(D2D1::Ellipse({-110, height}, width * .82f, height * .73f), ridge.Get());
+    ridge->SetColor(D2D1::ColorF(0x132d4c, .35f));
+    target->FillEllipse(D2D1::Ellipse({width, height + 70}, width * .95f, height * .57f), ridge.Get());
+
+    int i = 0;
+    for (int opacity : {0, 45, 88, 100}) {
+        config.opacity = opacity;
+        const float x = margin + (i % 2) * column;
+        const float y = margin + (i / 2) * row;
+        Layout label;
+        label.glass = false;
+        Item& text = label.items.emplace_back();
+        text.mark = Mark::Text;
+        text.rect = {0, 0, column, caption};
+        text.ink = Ink::White;
+        text.bold = true;
+        text.size = 15;
+        text.text = std::to_wstring(opacity) + (opacity == 88 ? L"% · Default" : L"%");
+        target->SetTransform(D2D1::Matrix3x2F::Translation(x, y));
+        check(renderer.draw(target.Get(), label));
+        target->SetTransform(D2D1::Matrix3x2F::Translation(x, y + caption));
+        check(renderer.draw(target.Get(), makeLayout(config, view)));
+        ++i;
+    }
+    target->SetTransform(D2D1::Matrix3x2F::Translation(settingsX, (height - settings.height) / 2));
+    check(renderer.draw(target.Get(), settings));
+    check(target->EndDraw());
     renderer.detach();
     target.Reset();
     writePng(wic.Get(), bitmap.Get(), path, dpi);
@@ -231,6 +297,7 @@ int renderAllPreviews(const std::wstring& directory) {
                            joinPath(directory, prefix + L"reset-confirm.png"));
         }
         savePreviewPng(renderer, makeIconSheetLayout(), joinPath(directory, L"icon-b1-sheet.png"));
+        saveOpacityShowcase(renderer, joinPath(directory, L"opacity-showcase.png"));
         renderStressPreviews(
             [&](const std::string& name, const Layout& base, const Layout* top, float x, float y, int dpi) {
                 savePreviewPng(renderer, base, joinPath(directory, utf8ToWide(name)), top, {x, y},

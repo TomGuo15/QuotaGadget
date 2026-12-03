@@ -22,16 +22,27 @@ struct MacJob {
     GadgetView *card, *bar;
     NSPanel *cardPanel, *barPanel, *tooltip, *menuPanel;
     NSTimer *timer, *appUpdateTimer, *animation;
+@private
+    qg::Layout detail;
+    id localClicks, globalClicks;
 }
 - (void)setNeedsThemeUpdate;
 - (void)arrange;
 - (void)animate;
 - (void)setCardVisible:(BOOL)visible;
 - (void)activate:(qg::Hit)hit;
+@end
+
+@interface MacApp (Overlays)
+- (void)createOverlays;
+- (void)hideHoverPanels;
+- (void)pointerChanged;
+- (void)pointerChangedAt:(NSPoint)mouse;
+- (BOOL)fetchingRow:(const qg::AccountRow*)row;
 - (void)quickMenu:(NSEvent *)event inView:(NSView *)source;
 - (void)hideQuickMenu;
 - (void)showResetStatus;
-- (void)pointerChanged;
+- (void)showResetConfirmation;
 @end
 
 @interface MacApp (Tasks)

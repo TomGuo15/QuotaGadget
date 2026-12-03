@@ -5,15 +5,34 @@
 #include <objbase.h>
 #else
 #include <cerrno>
+#include <stdexcept>
 #include <sys/stat.h>
 #endif
 #include <chrono>
 #include <exception>
+#include <filesystem>
 
 namespace qg {
 namespace {
+namespace fs = std::filesystem;
+
 [[noreturn]] void invalidPath() {
     fail("Invalid gadget data or path");
+}
+
+fs::path filesystemPath(const std::wstring& path) {
+    if (path.empty() || path.find(L'\0') != path.npos) return {};
+#ifdef _WIN32
+    if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0, nullptr, nullptr))
+        return {};
+    return fs::path(path);
+#else
+    try {
+        return fs::path(wideToUtf8(path));
+    } catch (const std::runtime_error&) {
+        return {};
+    }
+#endif
 }
 
 #ifdef _WIN32
@@ -62,27 +81,65 @@ std::wstring randomUuid() {
     if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, text, 40)) invalidPath();
     return std::wstring(text + 1, 36); // StringFromGUID2 encloses the UUID in braces.
 }
+#endif
 
 bool fileExists(const std::wstring& path) {
-    const auto attrs = GetFileAttributesW(path.c_str());
-    return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+    const auto target = filesystemPath(path);
+    std::error_code ec;
+    return !target.empty() && fs::is_regular_file(target, ec) && !ec;
 }
 
 bool directoryExists(const std::wstring& path) {
-    const auto attrs = GetFileAttributesW(path.c_str());
-    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY);
+    const auto target = filesystemPath(path);
+    std::error_code ec;
+    return !target.empty() && fs::is_directory(target, ec) && !ec;
 }
 
+uint64_t fileSize(const std::wstring& path) {
+    const auto target = filesystemPath(path);
+    std::error_code ec;
+    if (target.empty() || !fs::is_regular_file(target, ec) || ec) invalidPath();
+    const auto size = fs::file_size(target, ec);
+    if (ec) invalidPath();
+    return size;
+}
+
+void removeTemporaryTree(const std::wstring& path) noexcept {
+    try {
+        const auto target = filesystemPath(path);
+        if (target.empty() || pathRoot(path).empty()) return;
+        const auto parent = parentPath(path);
+        const auto leaf = fileName(path);
+        if (parent == path || leaf.empty()) return;
+        for (const auto& part : target)
+            if (part == "." || part == "..") return;
+#ifdef _WIN32
+        if (leaf.back() == L' ' || leaf.back() == L'.' || leaf.find(L':') != leaf.npos) return;
+#endif
+        // remove_all unlinks a final symlink, but an ancestor symlink could redirect the operation.
+        if (!isSafeIsolatedPath(parent)) return;
+        std::error_code ec;
+        fs::remove_all(target, ec);
+    } catch (const std::exception&) {
+    }
+}
+
+#ifdef _WIN32
 bool createNewDirectory(const std::wstring& path) {
-    return CreateDirectoryW(path.c_str(), nullptr) != 0;
+    const auto target = filesystemPath(path);
+    if (target.empty() || pathRoot(path).empty()) invalidPath();
+    std::error_code ec;
+    const bool created = fs::create_directory(target, ec);
+    if (ec) invalidPath();
+    return created;
 }
 
 void createDirectories(const std::wstring& path) {
-    if (directoryExists(path)) return;
-    const auto parent = parentPath(path);
-    if (parent.empty() || parent == path) invalidPath();
-    createDirectories(parent);
-    if (!CreateDirectoryW(path.c_str(), nullptr) && !directoryExists(path)) invalidPath();
+    const auto target = filesystemPath(path);
+    if (target.empty() || pathRoot(path).empty()) invalidPath();
+    std::error_code ec;
+    fs::create_directories(target, ec);
+    if (ec) invalidPath();
 }
 
 std::wstring normalizeFullPath(const std::wstring& path) {
@@ -145,29 +202,6 @@ void visitDirectory(const std::wstring& directory, const void* context,
         visit(context, {name, time, (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0,
                         (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0});
     } while (FindNextFileW(search.value, &data));
-}
-
-void removeTemporaryTree(const std::wstring& directory) noexcept {
-    try {
-        visitDirectory(directory, [&](const DirectoryEntry& entry) {
-            const auto child = joinPath(directory, entry.name);
-            if (entry.directory) {
-                if (entry.reparsePoint)
-                    RemoveDirectoryW(child.c_str());
-                else
-                    removeTemporaryTree(child);
-            } else
-                DeleteFileW(child.c_str());
-        });
-        RemoveDirectoryW(directory.c_str());
-    } catch (...) {
-    }
-}
-
-uint64_t fileSize(const std::wstring& path) {
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) invalidPath();
-    return (uint64_t(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
 }
 
 std::string readFileBytes(const std::wstring& path) {

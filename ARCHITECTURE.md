@@ -30,6 +30,11 @@ The test executable connects the same layers to fixtures and offscreen rendering
 
 The Finder-launched app resolves CLI executables using the augmented child PATH. Configuration, cache, and owned profiles live under `~/Library/Application Support/QuotaGadget`. Launch at login uses ServiceManagement. `build/build-mac.sh` builds and verifies the signed Universal bundle from both architecture slices.
 
+`MainMac` owns the app lifecycle, card arrangement, status item, and actions.
+`ViewsMac` handles drawing, hit testing, and dragging. `OverlaysMac` manages
+the hover toolbar, tooltips, and quick menu. `TasksMac` runs worker tasks and
+applies their results on the main thread.
+
 ## Core
 
 - `Types` defines providers, account identities, quota windows and quota order.
@@ -49,8 +54,9 @@ Core translation units reject Win32 headers at compile time. The shared layers n
 
 - `Handles` owns Win32 handles and their matching cleanup functions. It also
   defines the cancellation event and scoped SRW lock guards.
-- `FileSystem` resolves and validates isolated paths, supplies the application
-  directory, and replaces settings and cache files through atomic writes.
+- `FileSystem` uses `std::filesystem` on both platforms for file and directory
+  queries and temporary tree removal. Isolated path validation and atomic writes
+  use native filesystem APIs. On macOS, `PlatformMac` creates private directories.
 - `Process` launches hidden children with an explicit handle list and a kill-on-close
   job object. It bounds command runtime, reads stdout in chunks, and exchanges
   JSON-RPC lines for provider handshakes. It also checks the PID supplied by the
@@ -118,14 +124,15 @@ and gauges remain legible across the range.
 uses `/NODEFAULTLIB:libucrt.lib ucrt.lib` for the inbox Universal CRT.
 The linker applies `/LTCG`, dead-code removal, and identical COMDAT folding.
 Flat renderer caches and a flat child environment keep lookup code small.
-Namespace-scope initialization avoids function-local static guards.
 The embedded images use lossless PNG compression. Launcher and tray icon frames
 use 32-bit RGBA PNGs.
 The build reports the final size of the compact native executable. It uses standard
 Windows PE sections and imports only inbox DLLs.
 
-The build runs `QuotaGadgetTests.exe` for unit tests. With `-RenderPreviews`, it
-also runs that executable in preview mode to render 22 PNGs. These cover the
+The build runs `QuotaGadgetTests.exe` for unit tests. In `tests/`, `Tests.cpp`
+registers the test groups, `CoreTests.cpp` covers data and persistence contracts,
+and `OverlayTests.cpp` covers tooltips, hover feedback, and tray summaries.
+With `-RenderPreviews`, the test executable also renders 22 PNGs. These cover the
 widget, Settings, menus, reset confirmations, and tooltips in both themes,
 plus the opacity showcase and tray icon sheet. Preview fixtures and PNG encoding stay with
 the test executable.

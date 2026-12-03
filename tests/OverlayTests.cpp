@@ -1,18 +1,12 @@
-#include "core/Config.h"
-#include "core/Scheduler.h"
-#include "platform/FileSystem.h"
 #include "ui/OverlayLayout.h"
 #ifdef _WIN32
 #include "ui/TooltipWindow.h"
-#include "providers/ProviderCommon.h"
-#include "ui/WorkerQueue.h"
 #else
 #include "mac/RendererMac.h"
 #endif
 #include <algorithm>
-#include <bit>
-#include <cmath>
 #include <ctime>
+#include <iterator>
 #include <stdexcept>
 
 namespace qg::test {
@@ -85,154 +79,7 @@ void hoveredAccountRows() {
     }
 }
 
-void pathContracts() {
-#ifdef _WIN32
-    constexpr auto directory = LR"(C:\fixture\資料)";
-    constexpr auto expected = LR"(C:\fixture\資料\音🎵.曲)";
-    for (auto root : {LR"(C:\)", LR"(\\server\share)"}) {
-        const std::wstring folder = joinPath(root, L"folder");
-        const auto leaf = joinPath(folder, L"entry");
-        require(parentPath(leaf) == folder && parentPath(folder) == root &&
-                    pathRoot(leaf) == root && parentPath(root) == root && fileName(root).empty(),
-                "Drive and UNC ancestry stop at their roots");
-    }
-    require(parentPath(LR"(\\server\share\)") == LR"(\\server\share)" &&
-                fileName(LR"(\\server\share\)").empty(),
-            "A trailing separator at a UNC share cannot expose the server as parent");
-    for (auto path : {L"", L"relative", L"C:relative", LR"(\relative)", LR"(1:\folder)",
-                      LR"(\\server)", LR"(\\server\)", LR"(\\server\\folder)", LR"(\\server\.\folder)",
-                      LR"(\\server\..\folder)", LR"(\\?\C:\folder)",
-                      LR"(\\?\UNC\server\share)", LR"(\\.\pipe\name)"})
-        require(pathRoot(path).empty(), "Only absolute drive and UNC share paths have a root");
-    require(parentPath(LR"(C:\profiles/mixed)") == LR"(C:\profiles)" &&
-                fileName(LR"(\\server\share/folder\entry)") == L"entry" &&
-                pathRoot(LR"(\\server\share/folder)") == LR"(\\server\share)",
-            "Windows paths accept both separators");
-    for (auto child : {LR"(\entry)", L"/entry"})
-        require(joinPath(LR"(C:\profiles)", child) == LR"(C:\profiles\entry)",
-                "A child with one leading separator stays under its parent");
-    for (auto child : {L"D:/absolute/entry", LR"(\\server\share\entry)"})
-        require(joinPath(LR"(C:\profiles)", child) == child, "A fully qualified child replaces the parent");
-#else
-    constexpr auto directory = L"/fixture/資料";
-    constexpr auto expected = L"/fixture/資料/音🎵.曲";
-    require(parentPath(L"/profiles") == L"/" && parentPath(L"/") == L"/" && fileName(L"/").empty() &&
-                joinPath(L"/profiles", L"/tmp") == L"/tmp",
-            "Absolute POSIX children and parents retain their root");
-#endif
-    const auto path = joinPath(directory, L"音🎵.曲");
-    require(path == expected && parentPath(path) == directory && fileName(path) == L"音🎵.曲" &&
-                fileExtension(path) == L".曲",
-            "Join, parent, filename and extension preserve Unicode");
-    require(fileExtension(joinPath(directory, L".codex")).empty() &&
-                fileExtension(joinPath(directory, L".credentials.json")) == L".json" &&
-                fileExtension(L"..").empty(),
-            "A dotfile extension starts at a subsequent dot");
-}
-
-#ifdef _WIN32
-LPARAM receiveWorkerMessage(HWND window) {
-    const auto deadline = steadyMillis() + 5000;
-    for (;;) {
-        MSG message{};
-        if (PeekMessageW(&message, window, WorkerQueue::finishedMessage, WorkerQueue::finishedMessage, PM_REMOVE))
-            return message.lParam;
-        const auto now = steadyMillis();
-        if (now >= deadline) throw std::runtime_error("Timed out waiting for typed worker");
-        MsgWaitForMultipleObjects(0, nullptr, FALSE, static_cast<DWORD>(deadline - now), QS_POSTMESSAGE);
-    }
-}
-
-#endif
 } // namespace
-
-void coreContracts() {
-    const std::string unicode = "A\xE6\x97\xA5\xF0\x9F\x8E\xB5";
-    const auto wide = utf8ToWide(unicode);
-    require(wideToUtf8(wide) == unicode && wide.size() == (sizeof(wchar_t) == 2 ? 4 : 3), "UTF-8 and UTF-16 supplementary round trip");
-    try {
-        utf8ToWide("\xed\xa0\x80");
-        throw std::logic_error("Accepted UTF-8 encoded surrogate");
-    } catch (const std::runtime_error&) {
-    }
-    try {
-        wideToUtf8(std::wstring(1, static_cast<wchar_t>(0xd800)));
-        throw std::logic_error("Accepted unpaired UTF-16 surrogate");
-    } catch (const std::runtime_error&) {
-    }
-    pathContracts();
-    const auto raw =
-        R"({"compact": true, "future": 123, "accounts": [{"provider":"antigravity","profileDir":"","extra":9}]})";
-    auto config = parseConfigJson(raw);
-    require(config.compact && config.rows.size() == 1 && config.autoUpdateApp, "Compatibility fixture");
-    config.compact = false;
-    const auto serialized = serializeConfigJson(config);
-    require(!serialized["collapsed"].flag(true) && !serialized["compact"].flag(true) &&
-                serialized["future"].number() == 123 &&
-                serialized["accounts"].items().front()["extra"].number() == 9,
-            "Mode and unknown fields persist");
-    constexpr int64_t now = 200000;
-    require(formatCountdown(now + 17280, now) == L"4h48m" && formatCountdown(now, now) == L"due" &&
-                remainingPercent({"5h", 12.4, now}) == 88,
-            "Quota countdown and remaining percentage");
-
-    Json number(Json::Number);
-    for (auto token : {"12abc", "junk", "", "1e900", "1e-400", "inf", "nan"}) {
-        number.value = token;
-        require(number.number(42) == 42, "Invalid or out-of-range number returns the supplied fallback");
-    }
-    number.value = "-0.0";
-    require(number.number(42) == 0.0 && std::signbit(number.number(42)), "Negative decimal zero retains its sign");
-
-    const auto roundTrips = [](uint64_t bits) {
-        const auto value = std::bit_cast<double>(bits);
-        const auto parsed = Json::parse(Json::num(value).dump());
-        return std::bit_cast<uint64_t>(parsed.number()) == bits;
-    };
-    require(roundTrips(0x8000000000000000) && roundTrips(1) && roundTrips(0x0010000000000000) &&
-                roundTrips(0x7fefffffffffffff),
-            "Signed zero and minimum and maximum finite binary64 values");
-    uint64_t sample = 0x5e3ce5a814fbd39d;
-    for (int i = 0; i < 2048;) {
-        sample = sample * 6364136223846793005ULL + 1442695040888963407ULL;
-        if (std::isfinite(std::bit_cast<double>(sample))) {
-            require(roundTrips(sample), "Binary64 decimal round trip");
-            ++i;
-        }
-    }
-}
-
-#ifdef _WIN32
-void typedWorker() {
-    const HWND window =
-        CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
-    require(window != nullptr, "Worker message window");
-    struct Cleanup {
-        HWND window;
-        ~Cleanup() { DestroyWindow(window); }
-    } cleanup{window};
-    WorkerQueue queue;
-    const auto home = joinPath(temporaryDirectory(), L"quota-worker-" + randomPathId());
-    const AccountSpec invalid{ProviderKind::Codex, joinPath(home, L"outside")};
-    queue.start(window, FetchResult{invalid, home, false, false, {}});
-    require(queue.fetching() && queue.mergeRefresh(invalid, true), "Merge refresh while queued");
-    auto message = queue.finish(receiveWorkerMessage(window));
-    auto* result = message ? std::get_if<FetchResult>(&*message) : nullptr;
-    require(result && result->repeatManual && result->quota.error == "Invalid profile" && queue.empty(),
-            "Finished fetch result lands in typed variant");
-    require(!queue.finish(0), "Unknown completion is ignored");
-
-    // Hold the sign-in gate so cancellation is tested while the task is pending.
-    SrwLockGuard hold(providerGate(ProviderKind::Codex));
-    queue.start(window, AddAccountResult{invalid, home, true, {}, false, false, {}});
-    queue.cancelSignIn();
-    message = queue.finish(receiveWorkerMessage(window));
-    const auto* add = message ? std::get_if<AddAccountResult>(&*message) : nullptr;
-    require(add && add->cancelled && !add->success && queue.empty(),
-            "Cancelling a typed sign-in wakes its worker");
-}
-
-#endif
 
 void accountTooltipTests() {
     tooltipPlacement();

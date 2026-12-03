@@ -316,8 +316,6 @@ int renderAllPreviews(const std::wstring& directory) {
 } // namespace qg
 
 namespace qg::test {
-int runAll();
-
 int smokeRelaunch(const std::wstring& path) {
     auto child = launchReplacement(path);
     if (!child) {
@@ -340,15 +338,3 @@ int smokeRelaunch(const std::wstring& path) {
     return 0;
 }
 } // namespace qg::test
-
-int wmain(int argc, wchar_t** argv) {
-    if (argc == 1) return qg::test::runAll();
-    const std::wstring_view mode(argv[1]);
-    if (argc == 3 && mode == L"--smoke-relaunch") return qg::test::smokeRelaunch(argv[2]);
-    const bool explorer = argc == 4 && mode == L"--check-explorer-icon";
-    if (!explorer && (argc != 3 || mode != L"--render-previews")) return 2;
-    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
-    const auto result = explorer ? qg::checkExplorerIcon(argv[2], argv[3]) : qg::renderAllPreviews(argv[2]);
-    CoUninitialize();
-    return result;
-}

@@ -20,8 +20,8 @@ frameworks=(-framework AppKit -framework CoreGraphics -framework CoreText -frame
             -framework ImageIO -framework Security -framework ServiceManagement)
 shared=(src/core/*.cpp src/providers/*.cpp src/platform/FileSystem.cpp
         src/ui/{Theme,LayoutBuilder,GadgetLayout,SettingsLayout,AppModel,OverlayLayout,WorkerTask}.cpp
-        src/mac/{PlatformMac,ProcessMac,HttpMac,AppInstallMac,ProvidersMac,RendererMac,MainMac,TasksMac}.mm)
-tests=(tests/{Tests,AppModelTests,ReorderTests,ProviderParserTests,LayoutTests,RadialLayoutTests,RefactorTests,AppUpdaterTests}.cpp
+        src/mac/{PlatformMac,ProcessMac,HttpMac,AppInstallMac,ProvidersMac,RendererMac,ViewsMac,OverlaysMac,MainMac,TasksMac}.mm)
+tests=(tests/{Tests,AppModelTests,ReorderTests,ProviderParserTests,LayoutTests,RadialLayoutTests,CoreTests,OverlayTests,AppUpdaterTests}.cpp
        src/mac/{TestsMac,PlatformTests,ProviderTestsMac,PreviewMac}.mm)
 
 # Build both slices once. The tests link the same native slice as the shipped app.

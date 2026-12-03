@@ -72,22 +72,6 @@ bool writableLeaf(int parent, const char* name) {
     return errno == ENOENT;
 }
 
-void eraseTree(int parent, const char* name) {
-    const int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0) {
-        unlinkat(parent, name, 0);
-        return;
-    }
-    DIR* directory = fdopendir(fd);
-    if (!directory) { close(fd); return; }
-    while (const auto* entry = readdir(directory)) {
-        std::string_view child(entry->d_name);
-        if (child != "." && child != "..") eraseTree(fd, entry->d_name);
-    }
-    closedir(directory);
-    unlinkat(parent, name, AT_REMOVEDIR);
-}
-
 std::wstring userHome() {
     auto home = environment(L"HOME");
     if (!home.starts_with(L'/')) invalidPath();
@@ -153,19 +137,11 @@ std::wstring temporaryDirectory() {
 std::wstring randomUuid() {
     return utf8ToWide(NSUUID.UUID.UUIDString.lowercaseString.UTF8String);
 }
-bool fileExists(const std::wstring& path) {
-    struct stat entry{};
-    return !path.empty() && stat(native(path).c_str(), &entry) == 0 && S_ISREG(entry.st_mode);
-}
 bool isExecutable(const std::wstring& path) {
     return fileExists(path) && access(native(path).c_str(), X_OK) == 0;
 }
 bool createNewDirectory(const std::wstring& path) {
     return mkdir(native(path).c_str(), 0700) == 0;
-}
-bool directoryExists(const std::wstring& path) {
-    struct stat entry{};
-    return !path.empty() && stat(native(path).c_str(), &entry) == 0 && S_ISDIR(entry.st_mode);
 }
 void createDirectories(const std::wstring& path) { openDirectory(native(path), true); }
 std::wstring normalizeFullPath(const std::wstring& path) {
@@ -217,19 +193,6 @@ void visitDirectory(const std::wstring& path, const void* context, void (*visit)
         const auto time = uint64_t(entry.st_mtimespec.tv_sec) * 1000000000 + entry.st_mtimespec.tv_nsec;
         visit(context, {name, time, S_ISDIR(entry.st_mode), S_ISLNK(entry.st_mode)});
     }
-}
-void removeTemporaryTree(const std::wstring& path) noexcept {
-    try {
-        const std::filesystem::path tree(native(path));
-        if (!validParts(tree) || tree.filename().empty()) return;
-        auto parent = openDirectory(tree.parent_path(), false);
-        eraseTree(parent.fd, tree.filename().c_str());
-    } catch (const std::exception&) {}
-}
-uint64_t fileSize(const std::wstring& path) {
-    struct stat entry{};
-    if (stat(native(path).c_str(), &entry) || !S_ISREG(entry.st_mode)) invalidPath();
-    return entry.st_size;
 }
 std::string readFileBytes(const std::wstring& path) {
     File file(open(native(path).c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));

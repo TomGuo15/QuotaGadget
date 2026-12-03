@@ -41,8 +41,12 @@ $appFile = Get-Item (Join-Path $src 'app\main.cpp')
 $testFiles = @(Get-ChildItem (Join-Path $root 'tests') -Filter '*.cpp' -File)
 if (!$testFiles -or !$sharedFiles) { throw 'Missing application or test source files' }
 $sources = ($sharedFiles + $appFile + $testFiles).FullName
+$objectNames = $sources | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }
+if (@($objectNames | Sort-Object -Unique).Count -ne $sources.Count) {
+    throw 'C++ source basenames must be unique in the shared object directory'
+}
 $flags = @('/nologo','/std:c++20','/O1','/Oi','/Os','/Ob1','/GL','/Gy','/Gw','/MT','/EHsc','/GR-','/W4','/WX','/utf-8',
-           '/Zc:throwingNew','/Zc:threadSafeInit-','/D_USE_STD_VECTOR_ALGORITHMS=0',
+           '/Zc:throwingNew','/D_USE_STD_VECTOR_ALGORITHMS=0',
            '/DUNICODE','/D_UNICODE','/DNOMINMAX','/DWIN32_LEAN_AND_MEAN','/DNDEBUG',"/I$src")
 $link = @('/nologo','/MACHINE:X64','/LTCG','/OPT:REF','/OPT:ICF=10','/INCREMENTAL:NO','/WX','/MANIFEST:NO',
           'd2d1.lib','dwrite.lib','d3d11.lib','dxgi.lib','dcomp.lib','windowscodecs.lib','dwmapi.lib',

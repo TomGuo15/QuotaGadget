@@ -183,6 +183,7 @@ void desktopHistoryTests() {
     const auto file = t.dir / L"roaming/Claude/plan-usage-history.json";
     const auto packaged =
         t.dir / L"local/Packages/Claude_fixture/LocalCache/Roaming/Claude/plan-usage-history.json";
+    const auto migrated = t.dir / L"local/Claude-Data/claude_fixture/plan-usage-history.json";
     const auto credential = joinPath(defaults.profileDir, L".credentials.json");
     writeFileAtomic(credential, "synthetic unreadable credential");
     struct Locked {
@@ -198,6 +199,7 @@ void desktopHistoryTests() {
           }).error == "Invalid profile", "Claude cannot use the OAuth transport");
     writeFileAtomic(t.dir / L"user/.claude.json", R"({"oauthAccount":{"emailAddress":"fixture@example.test"}})");
     for (const auto& marker : {file.parent_path() / L"config.json", packaged.parent_path() / L"config.json",
+                               migrated.parent_path() / L"config.json",
                                file.parent_path() / L"claude_desktop_config.json"}) {
         writeFileAtomic(marker, "{}");
         const auto added = addDefault(defaults, t.dir);
@@ -213,6 +215,14 @@ void desktopHistoryTests() {
     const auto found = provider::findProviderCli(ProviderKind::Claude);
     check(!found.empty() && equalPath(normalizeFullPath(found), normalizeFullPath(bundled.native())) &&
               provider::desktopManaged(found), "MSIX Claude CLI is desktop managed");
+    fs::remove(bundled);
+    const auto migratedBundled = migrated.parent_path() / L"claude-code/versions/v2/claude.exe";
+    writeFileAtomic(migratedBundled, "synthetic migrated desktop-managed launcher");
+    const auto migratedFound = provider::findProviderCli(ProviderKind::Claude);
+    check(!migratedFound.empty() &&
+              equalPath(normalizeFullPath(migratedFound), normalizeFullPath(migratedBundled.native())) &&
+              provider::desktopManaged(migratedFound),
+          "Claude-Data MSIX Claude CLI is desktop managed");
     auto writeHistory = [](const fs::path& path, int version, int64_t ago, int weekly) {
         auto history = Json::parse(R"({"samples":[{"org":"fixture","u":{"fh":14}}]})");
         history.set("version", Json::num(version));
@@ -231,8 +241,14 @@ void desktopHistoryTests() {
     auto q = fetchQuota(defaults, t.dir, false, {});
     check(q.windows.size() == 2 && q.windows[0].name == "5h" && q.windows[0].usedPercent == 14 &&
               q.windows[1].name == "Week" && q.windows[1].usedPercent == 30, "newer packaged v2 history wins");
+    writeHistory(migrated, 2, 10, 40);
+    q = fetchQuota(defaults, t.dir, false, {});
+    check(q.windows.size() == 2 && q.windows[0].name == "5h" && q.windows[0].usedPercent == 14 &&
+              q.windows[1].name == "Week" && q.windows[1].usedPercent == 40,
+          "newer Claude-Data v2 history wins");
     writeHistory(file, 1, 7250, 20);
     writeHistory(packaged, 2, 7300, 30);
+    writeHistory(migrated, 2, 7350, 40);
     q = fetchQuota(defaults, t.dir, false, {});
     check(q.windows.empty() && q.error == "Open Claude Desktop to refresh",
           "desktop fallback shows stale guidance");

@@ -37,11 +37,22 @@ std::vector<std::wstring> provider::claudeDesktopDirs() {
 #endif
     if (!standard.empty()) dirs.push_back(std::move(standard));
 #ifdef _WIN32
+    const auto hasAsciiPrefix = [](std::wstring_view value, std::wstring_view prefix) {
+        return value.size() >= prefix.size() && equalAsciiFolded(value.substr(0, prefix.size()), prefix);
+    };
     const auto packages = under(L"LOCALAPPDATA", L"Packages");
     if (isSafeIsolatedPath(packages)) {
         visitDirectory(packages, [&](const DirectoryEntry& entry) {
-            if (entry.directory && !entry.reparsePoint && entry.name.starts_with(L"Claude_"))
+            if (entry.directory && !entry.reparsePoint && hasAsciiPrefix(entry.name, L"Claude_"))
                 dirs.push_back(joinPath(joinPath(packages, entry.name), L"LocalCache/Roaming/Claude"));
+        });
+    }
+    const auto claudeData = under(L"LOCALAPPDATA", L"Claude-Data");
+    if (isSafeIsolatedPath(claudeData)) {
+        visitDirectory(claudeData, [&](const DirectoryEntry& entry) {
+            if (entry.directory && !entry.reparsePoint &&
+                (equalAsciiFolded(entry.name, L"claude") || hasAsciiPrefix(entry.name, L"claude_")))
+                dirs.push_back(joinPath(claudeData, entry.name));
         });
     }
 #endif
